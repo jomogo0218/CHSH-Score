@@ -24,10 +24,7 @@ export function ClassDirectory({
         班級名冊
       </h2>
       <p className="mt-0.5 text-xs text-muted">
-        共 {classes.length} 班 · 顯示導師姓名
-        {highlightClassId
-          ? " · 本班已標示"
-          : " · 上方可先記住本班"}
+        共 {classes.length} 班 · 顯示導師姓名 · 點班級進入，或右上角「選班」記住本班
       </p>
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {GRADE_ORDER.map((grade) => {

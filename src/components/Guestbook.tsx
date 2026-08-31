@@ -3,9 +3,10 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { BurstCamera } from "@/components/BurstCamera";
 import { ROLE_LABELS, STATUS_LABELS } from "@/lib/constants";
+import { useIsAdmin } from "@/lib/auth/use-is-admin";
 import { invalidateCache } from "@/lib/cache/ttl";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
-import { postComment } from "@/lib/firebase/firestore";
+import { deleteCommentDoc, postComment } from "@/lib/firebase/firestore";
 import {
   ensureInspectionPhotoSize,
   formatBytes,
@@ -17,6 +18,7 @@ import {
 import { enqueueJob } from "@/lib/offline/queue";
 import { pushStaffNotify } from "@/lib/notify/staff-push";
 import { rememberClassFromReport } from "@/lib/class-pin/remember";
+import { deleteR2PhotoByUrl } from "@/lib/r2/admin-delete";
 import { isNetworkError, uploadFixPhoto } from "@/lib/r2/fix-upload";
 import type { CommentDoc, InspectionDoc } from "@/lib/types";
 
@@ -41,9 +43,11 @@ export function Guestbook({
   /** 導師精簡：只留拍照＋送出 */
   compact?: boolean;
 }) {
+  const { isAdmin } = useIsAdmin();
   const cameraRef = useRef<HTMLInputElement>(null);
   const albumRef = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [comments, setComments] = useState<CommentDoc[]>(() => {
     const local = getLocalCommentsByClass(classId);
@@ -198,10 +202,10 @@ export function Guestbook({
       });
       setMessage(
         compact
-          ? `已送出 ${savedList.length} 張佐證，並傳到組長 Telegram，等待巡察確認`
+          ? `✅ 已送出 ${savedList.length} 張，等待組長確認改善`
           : markFixed
-            ? `已送出 ${savedList.length} 張佐證，並傳到組長 Telegram，標為已銷案`
-            : `已送出 ${savedList.length} 張佐證（累積保留），並傳到組長 Telegram`,
+            ? `已送出 ${savedList.length} 張佐證，已通知組長，標為已銷案`
+            : `已送出 ${savedList.length} 張佐證（累積保留），已通知組長`,
       );
       setPhotoQueue([]);
       setContent(DEFAULT_FIX_NOTE);
@@ -267,7 +271,7 @@ export function Guestbook({
         <h3 className="font-semibold text-ink">拍照回報</h3>
         {compact ? (
           <p className="text-sm text-muted">
-            不必登入。連拍按「完成並送出」就會上傳並傳到組長 Telegram；沒訊號會先暫存，連上網再自動送出。送出後仍待巡察確認，不會自動銷案。
+            不必登入。連拍按「完成並送出」就會上傳並通知組長；沒訊號會先暫存，連上網再自動送出。送出後仍待巡察確認，不會自動銷案。
           </p>
         ) : (
           <p className="text-sm text-muted">
@@ -275,7 +279,7 @@ export function Guestbook({
             <strong className="text-ink">不必登入</strong>
             。每次回報都會
             <strong className="text-ink">累積新增</strong>
-            ，並傳到組長 Telegram，不會蓋掉舊照片。
+            ，並通知組長，不會蓋掉舊照片。
           </p>
         )}
 
@@ -467,6 +471,41 @@ export function Guestbook({
                   alt="打掃後佐證"
                   className="mt-3 max-h-48 rounded-lg object-cover"
                 />
+              ) : null}
+              {isAdmin ? (
+                <button
+                  type="button"
+                  disabled={deletingId === c.comment_id}
+                  onClick={() => {
+                    void (async () => {
+                      const ok = window.confirm(
+                        "確定刪除此則改善回報（含佐證照）？無法復原。",
+                      );
+                      if (!ok) return;
+                      setDeletingId(c.comment_id);
+                      try {
+                        if (c.reply_photo_url) {
+                          await deleteR2PhotoByUrl(c.reply_photo_url);
+                        }
+                        if (isFirebaseConfigured()) {
+                          await deleteCommentDoc(c.comment_id);
+                        }
+                        setComments((prev) =>
+                          prev.filter((x) => x.comment_id !== c.comment_id),
+                        );
+                      } catch (err) {
+                        alert(
+                          err instanceof Error ? err.message : "刪除失敗",
+                        );
+                      } finally {
+                        setDeletingId(null);
+                      }
+                    })();
+                  }}
+                  className="mt-2 text-xs font-bold text-coral underline disabled:opacity-60"
+                >
+                  {deletingId === c.comment_id ? "刪除中…" : "刪除此則回報"}
+                </button>
               ) : null}
             </article>
           ))}

@@ -2,8 +2,13 @@
 
 import { useState } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useIsAdmin } from "@/lib/auth/use-is-admin";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
 import {
+  deleteCommentDoc,
+  deleteInspectionItemPhoto,
+  deleteInspectionItemPhotosBatch,
+  deleteInspectionRecord,
   fetchComments,
   fetchInspectionItems,
 } from "@/lib/firebase/firestore";
@@ -11,6 +16,10 @@ import {
   getLocalCommentsByClass,
   getLocalItems,
 } from "@/lib/local/store";
+import {
+  deleteR2PhotoByUrl,
+  deleteR2PhotosByUrls,
+} from "@/lib/r2/admin-delete";
 import { getCommentsForInspection, getItemsForInspection } from "@/lib/seed/demo-data";
 import { deficiencyCountOf, formatDeficiency } from "@/lib/scoring/deficiency";
 import type { CommentDoc, InspectionDoc, InspectionItemDoc } from "@/lib/types";
@@ -43,13 +52,20 @@ export function CaseHistory({
   initialItemsByInspection,
   initialComments,
   compact = false,
+  onInspectionDeleted,
 }: {
   inspections: InspectionDoc[];
   classId: string;
   initialItemsByInspection: Record<string, InspectionItemDoc[]>;
   initialComments: CommentDoc[];
   compact?: boolean;
+  onInspectionDeleted?: (inspectionId: string) => void;
 }) {
+  const { isAdmin } = useIsAdmin();
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
   const history = inspections
     .filter((i) => i.status === "fixed")
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -135,6 +151,229 @@ export function CaseHistory({
     await ensureDetails(insp);
   }
 
+  async function onDeleteItem(insp: InspectionDoc, item: InspectionItemDoc) {
+    if (!isAdmin || !item.photo_url || item.item_id === "cover") return;
+    const ok = window.confirm(
+      `確定刪除「${insp.date}」這張歷史照片？\n雲端檔案與紀錄都會移除，無法復原。`,
+    );
+    if (!ok) return;
+    setDeletingId(item.item_id);
+    setMsg(null);
+    try {
+      await deleteR2PhotoByUrl(item.photo_url);
+      await deleteInspectionItemPhoto(
+        item.item_id,
+        insp.inspection_id,
+        classId,
+      );
+      setDetails((prev) => {
+        const cur = prev[insp.inspection_id];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [insp.inspection_id]: {
+            ...cur,
+            items: cur.items.filter((i) => i.item_id !== item.item_id),
+          },
+        };
+      });
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(item.item_id);
+        return next;
+      });
+      setMsg("已刪除照片。");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "刪除失敗");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function onDeleteSelected(insp: InspectionDoc) {
+    if (!isAdmin) return;
+    const detail = details[insp.inspection_id];
+    if (!detail) return;
+    const targets = detail.items.filter(
+      (i) =>
+        selected.has(i.item_id) &&
+        i.photo_url &&
+        i.item_id !== "cover",
+    );
+    if (targets.length === 0) {
+      setMsg("請先勾選要刪除的照片");
+      return;
+    }
+    const ok = window.confirm(
+      `確定刪除「${insp.date}」已勾選的 ${targets.length} 張照片？無法復原。`,
+    );
+    if (!ok) return;
+    setBatchBusy(true);
+    setMsg(null);
+    try {
+      await deleteR2PhotosByUrls(targets.map((t) => t.photo_url));
+      await deleteInspectionItemPhotosBatch(
+        targets.map((t) => t.item_id),
+        insp.inspection_id,
+        classId,
+      );
+      const removed = new Set(targets.map((t) => t.item_id));
+      setDetails((prev) => {
+        const cur = prev[insp.inspection_id];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [insp.inspection_id]: {
+            ...cur,
+            items: cur.items.filter((i) => !removed.has(i.item_id)),
+          },
+        };
+      });
+      setSelected((prev) => {
+        const next = new Set(prev);
+        for (const id of removed) next.delete(id);
+        return next;
+      });
+      setMsg(`已刪除 ${targets.length} 張照片。`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "刪除失敗");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function onDeleteAllDayPhotos(insp: InspectionDoc) {
+    if (!isAdmin) return;
+    const detail = details[insp.inspection_id];
+    if (!detail) return;
+    const targets = detail.items.filter(
+      (i) => i.photo_url && i.item_id !== "cover",
+    );
+    if (targets.length === 0) return;
+    const ok = window.confirm(
+      `確定清除「${insp.date}」全部 ${targets.length} 張歷史照片？無法復原。`,
+    );
+    if (!ok) return;
+    setBatchBusy(true);
+    setMsg(null);
+    try {
+      await deleteR2PhotosByUrls(targets.map((t) => t.photo_url));
+      await deleteInspectionItemPhotosBatch(
+        targets.map((t) => t.item_id),
+        insp.inspection_id,
+        classId,
+      );
+      setDetails((prev) => {
+        const cur = prev[insp.inspection_id];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [insp.inspection_id]: {
+            ...cur,
+            items: cur.items.filter((i) => i.item_id === "cover" || !i.photo_url),
+          },
+        };
+      });
+      setSelected(new Set());
+      setMsg(`已清除 ${targets.length} 張照片。`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "刪除失敗");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function collectPhotoUrls(insp: InspectionDoc): Promise<string[]> {
+    const urls: string[] = [];
+    if (insp.cover_photo_url) urls.push(insp.cover_photo_url);
+
+    let items =
+      details[insp.inspection_id]?.items ??
+      initialItemsByInspection[insp.inspection_id] ??
+      [];
+    let comments =
+      details[insp.inspection_id]?.comments ??
+      initialComments.filter((c) => c.inspection_id === insp.inspection_id);
+
+    if (isFirebaseConfigured()) {
+      try {
+        const remoteItems = await fetchInspectionItems(insp.inspection_id);
+        if (remoteItems.length) items = remoteItems;
+        const remoteComments = await fetchComments(insp.inspection_id);
+        if (remoteComments.length) comments = remoteComments;
+      } catch {
+        // keep local
+      }
+    }
+
+    for (const item of items) {
+      if (item.photo_url) urls.push(item.photo_url);
+    }
+    for (const c of comments) {
+      if (c.reply_photo_url) urls.push(c.reply_photo_url);
+    }
+    return [...new Set(urls)];
+  }
+
+  async function onDeleteRecord(insp: InspectionDoc) {
+    if (!isAdmin) return;
+    const dateLabel = (insp.date ?? "").replaceAll("-", "/") || insp.inspection_id;
+    const ok = window.confirm(
+      `確定刪除「${dateLabel}」整筆歷史？\n含所有照片、改善回報與紀錄，無法復原。`,
+    );
+    if (!ok) return;
+    setBatchBusy(true);
+    setMsg(null);
+    try {
+      const photoUrls = await collectPhotoUrls(insp);
+      if (photoUrls.length) await deleteR2PhotosByUrls(photoUrls);
+      await deleteInspectionRecord(insp.inspection_id, classId);
+      setDetails((prev) => {
+        const next = { ...prev };
+        delete next[insp.inspection_id];
+        return next;
+      });
+      if (openId === insp.inspection_id) setOpenId(null);
+      setSelected(new Set());
+      onInspectionDeleted?.(insp.inspection_id);
+      setMsg(`已刪除「${dateLabel}」整筆歷史。`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "刪除失敗");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function onDeleteComment(inspId: string, c: CommentDoc) {
+    if (!isAdmin) return;
+    const ok = window.confirm(
+      "確定刪除此則改善回報（含佐證照）？無法復原。",
+    );
+    if (!ok) return;
+    setDeletingId(c.comment_id);
+    setMsg(null);
+    try {
+      if (c.reply_photo_url) await deleteR2PhotoByUrl(c.reply_photo_url);
+      await deleteCommentDoc(c.comment_id);
+      setDetails((prev) => {
+        const cur = prev[inspId];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [inspId]: {
+            ...cur,
+            comments: cur.comments.filter((x) => x.comment_id !== c.comment_id),
+          },
+        };
+      });
+      setMsg("已刪除改善回報。");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "刪除失敗");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   if (history.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-line bg-paper/60 px-4 py-6 text-center text-sm text-muted">
@@ -148,8 +387,12 @@ export function CaseHistory({
       {compact ? null : (
         <p className="rounded-lg border border-mint/25 bg-leaf/10 px-3 py-2 text-xs text-ink sm:text-sm">
           已改善案件會永久保留。點選日期即可展開當日照片與回報。
+          {isAdmin
+            ? " 組長可勾選多張一次刪除、清除此日全部，或刪除整筆歷史。"
+            : ""}
         </p>
       )}
+      {msg ? <p className="text-sm text-mint">{msg}</p> : null}
       <ul className="space-y-2">
         {history.map((insp) => {
           const open = openId === insp.inspection_id;
@@ -188,6 +431,24 @@ export function CaseHistory({
 
               {open ? (
                 <div className="space-y-3 border-t border-line bg-paper/50 px-3 py-3">
+                  {isAdmin ? (
+                    <div className="rounded-lg border border-coral/40 bg-coral/5 p-2.5">
+                      <p className="mb-2 text-[11px] font-semibold text-coral">
+                        組長管理（刪除無法復原）
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={batchBusy}
+                        onClick={() => void onDeleteRecord(insp)}
+                        className="btn-block bg-coral px-2.5 py-1.5 text-xs font-bold text-white ring-2 ring-coral/60 disabled:opacity-60"
+                      >
+                        {batchBusy ? "刪除中…" : "刪除此筆歷史"}
+                      </button>
+                      </div>
+                    </div>
+                  ) : null}
+
                   {insp.summary_blog ? (
                     <p className="text-sm leading-relaxed text-ink">
                       {insp.summary_blog}
@@ -199,38 +460,136 @@ export function CaseHistory({
                   ) : null}
 
                   {detail && detail.items.length > 0 ? (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {detail.items.map((item) => (
-                        <figure
-                          key={item.item_id}
-                          className="overflow-hidden rounded-lg border border-line bg-paper"
-                        >
-                          <div className="relative">
-                            {item.photo_url ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={item.photo_url}
-                                alt={item.note || item.category}
-                                className="aspect-[4/3] w-full object-cover opacity-90"
-                              />
-                            ) : (
-                              <div className="flex aspect-[4/3] items-center justify-center bg-paper text-xs text-muted">
-                                無照片
+                    <>
+                      {isAdmin ? (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={batchBusy}
+                            onClick={() => {
+                              const ids = detail.items
+                                .filter(
+                                  (i) => i.photo_url && i.item_id !== "cover",
+                                )
+                                .map((i) => i.item_id);
+                              const allOn = ids.every((id) => selected.has(id));
+                              setSelected((prev) => {
+                                const next = new Set(prev);
+                                if (allOn) {
+                                  for (const id of ids) next.delete(id);
+                                } else {
+                                  for (const id of ids) next.add(id);
+                                }
+                                return next;
+                              });
+                            }}
+                            className="btn-block px-2.5 py-1.5 text-xs"
+                          >
+                            全選／取消
+                          </button>
+                          <button
+                            type="button"
+                            disabled={batchBusy}
+                            onClick={() => void onDeleteSelected(insp)}
+                            className="btn-block px-2.5 py-1.5 text-xs font-bold text-coral ring-1 ring-coral/40"
+                          >
+                            {batchBusy
+                              ? "刪除中…"
+                              : `刪除所選（${
+                                  detail.items.filter((i) =>
+                                    selected.has(i.item_id),
+                                  ).length
+                                }）`}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={batchBusy}
+                            onClick={() => void onDeleteAllDayPhotos(insp)}
+                            className="btn-block bg-coral px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-60"
+                          >
+                            清除此日全部
+                          </button>
+                        </div>
+                      ) : null}
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {detail.items.map((item) => {
+                          const checked = selected.has(item.item_id);
+                          return (
+                            <figure
+                              key={item.item_id}
+                              className={`overflow-hidden rounded-lg border bg-paper ${
+                                checked
+                                  ? "border-coral ring-2 ring-coral/30"
+                                  : "border-line"
+                              }`}
+                            >
+                              <div className="relative">
+                                {item.photo_url ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={item.photo_url}
+                                    alt={item.note || item.category}
+                                    className="aspect-[4/3] w-full object-cover opacity-90"
+                                  />
+                                ) : (
+                                  <div className="flex aspect-[4/3] items-center justify-center bg-paper text-xs text-muted">
+                                    無照片
+                                  </div>
+                                )}
+                                {item.photo_url ? <ImprovedStamp /> : null}
+                                {isAdmin &&
+                                item.photo_url &&
+                                item.item_id !== "cover" ? (
+                                  <>
+                                    <label className="absolute left-1.5 top-1.5 z-20 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-black/55 text-white">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() =>
+                                          setSelected((prev) => {
+                                            const next = new Set(prev);
+                                            if (next.has(item.item_id)) {
+                                              next.delete(item.item_id);
+                                            } else {
+                                              next.add(item.item_id);
+                                            }
+                                            return next;
+                                          })
+                                        }
+                                        className="h-4 w-4 accent-coral"
+                                      />
+                                    </label>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        batchBusy ||
+                                        deletingId === item.item_id
+                                      }
+                                      onClick={() =>
+                                        void onDeleteItem(insp, item)
+                                      }
+                                      className="absolute bottom-1.5 right-1.5 z-20 rounded-lg bg-coral px-2 py-1 text-[11px] font-bold text-white shadow-md disabled:opacity-60"
+                                    >
+                                      {deletingId === item.item_id
+                                        ? "刪除中…"
+                                        : "刪除"}
+                                    </button>
+                                  </>
+                                ) : null}
                               </div>
-                            )}
-                            {item.photo_url ? <ImprovedStamp /> : null}
-                          </div>
-                          <figcaption className="space-y-0.5 p-2 text-[11px]">
-                            <p className="font-semibold text-ink">
-                              {item.category}
-                            </p>
-                            <p className="line-clamp-2 text-muted">
-                              {item.note}
-                            </p>
-                          </figcaption>
-                        </figure>
-                      ))}
-                    </div>
+                              <figcaption className="space-y-0.5 p-2 text-[11px]">
+                                <p className="font-semibold text-ink">
+                                  {item.category}
+                                </p>
+                                <p className="line-clamp-2 text-muted">
+                                  {item.note}
+                                </p>
+                              </figcaption>
+                            </figure>
+                          );
+                        })}
+                      </div>
+                    </>
                   ) : !loading ? (
                     <p className="text-sm text-muted">此筆沒有保存照片細項。</p>
                   ) : null}
@@ -261,6 +620,20 @@ export function CaseHistory({
                               alt="改善佐證"
                               className="mt-2 max-h-40 rounded-md object-cover"
                             />
+                          ) : null}
+                          {isAdmin ? (
+                            <button
+                              type="button"
+                              disabled={deletingId === c.comment_id}
+                              onClick={() =>
+                                void onDeleteComment(insp.inspection_id, c)
+                              }
+                              className="mt-2 text-xs font-bold text-coral underline disabled:opacity-60"
+                            >
+                              {deletingId === c.comment_id
+                                ? "刪除中…"
+                                : "刪除此則回報"}
+                            </button>
                           ) : null}
                         </div>
                       ))}

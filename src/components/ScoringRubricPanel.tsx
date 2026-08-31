@@ -77,7 +77,7 @@ export function ScoringRubricPanel({ compact = false }: { compact?: boolean }) {
       ))}
       {!compact ? (
         <p className="text-[11px] text-muted">
-          以上為衛生組修訂標準，巡察評分與班級清掃請依此對照。
+          以上為衛生組修訂標準，巡察與班級清掃請依此對照。
         </p>
       ) : null}
     </div>

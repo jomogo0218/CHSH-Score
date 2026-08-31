@@ -25,12 +25,15 @@ export function ConfirmImprovedPanel({
   classLabel,
   inspections: external,
   onInspectionUpdated,
+  embedded = false,
 }: {
   classId: string;
   classLabel?: string;
   /** 若由外層傳入則不再自行抓取 */
   inspections?: InspectionDoc[];
   onInspectionUpdated?: (inspection: InspectionDoc) => void;
+  /** 外層已有 panel 時不要重複包一層 */
+  embedded?: boolean;
 }) {
   const [list, setList] = useState<InspectionDoc[]>(external ?? []);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -116,8 +119,13 @@ export function ConfirmImprovedPanel({
     }
   }
 
+  const Wrapper = embedded ? "div" : "section";
+  const wrapperClass = embedded
+    ? "space-y-3"
+    : "panel space-y-3 p-3 sm:p-4";
+
   return (
-    <section className="panel space-y-3 p-3 sm:p-4">
+    <Wrapper className={wrapperClass}>
       <div>
         <h2 className="text-sm font-semibold text-ink">審查改善結果</h2>
         <p className="mt-0.5 text-xs text-muted">
@@ -130,7 +138,7 @@ export function ConfirmImprovedPanel({
       {pending.length === 0 ? (
         <p className="rounded-lg border border-dashed border-line bg-paper/70 px-3 py-4 text-center text-sm text-muted">
           {list.length === 0
-            ? "此班尚無巡察紀錄，請先評分發布。"
+            ? "此班尚無巡察紀錄，請先拍照發布。"
             : "目前沒有待確認項目（皆已蓋「已改善」章）。"}
         </p>
       ) : (
@@ -175,6 +183,6 @@ export function ConfirmImprovedPanel({
       >
         打開班級相簿看照片與蓋章 →
       </Link>
-    </section>
+    </Wrapper>
   );
 }

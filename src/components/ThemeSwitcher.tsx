@@ -10,7 +10,7 @@ import {
   type ThemeId,
 } from "@/lib/theme/themes";
 
-export function ThemeSwitcher() {
+export function ThemeSwitcher({ inline = false }: { inline?: boolean }) {
   const [theme, setTheme] = useState<ThemeId>(DEFAULT_THEME_ID);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -46,6 +46,33 @@ export function ThemeSwitcher() {
   }
 
   const current = THEMES.find((t) => t.id === theme) ?? THEMES[0];
+
+  if (inline) {
+    return (
+      <div className="mt-2 border-t border-line pt-2">
+        <p className="mb-1.5 px-1 text-[10px] font-semibold text-muted">風格</p>
+        <ul className="grid grid-cols-2 gap-1">
+          {THEMES.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => select(item.id)}
+                className={`btn-block btn-nav w-full min-h-8 justify-start px-2 py-1 text-xs ${
+                  item.id === theme ? "btn-primary" : ""
+                }`}
+              >
+                <span
+                  className="h-3 w-3 rounded-full border border-line"
+                  style={{ background: item.swatch }}
+                />
+                {item.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
 
   return (
     <div ref={rootRef} className="relative">

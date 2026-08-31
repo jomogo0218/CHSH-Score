@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CLASS_ROSTER, SUMMARY_PRESETS } from "@/lib/constants";
 import { BurstCamera } from "@/components/BurstCamera";
-import { ClassRosterPicker } from "@/components/ClassRosterPicker";
 import { ConfirmImprovedPanel } from "@/components/ConfirmImprovedPanel";
 import { CopyLineButton } from "@/components/CopyLineButton";
 import { invalidateCache } from "@/lib/cache/ttl";
@@ -23,16 +23,13 @@ import {
   formatBytes,
 } from "@/lib/image/compress";
 import { saveLocalInspection } from "@/lib/local/store";
+import { usePinnedClass } from "@/lib/class-pin/use-pinned-class";
 import { broadcastInspection } from "@/lib/mqtt/broadcast";
 import { pushNotify } from "@/lib/notify/staff-push";
 import { uploadInspectionPhoto } from "@/lib/r2/upload";
 import {
-  REPEAT_UNFIXED_PENALTY,
   SCORING_RUBRIC,
-  SCORING_RUBRIC_META,
-  SCORE_BASE,
   computeInspectionTotal,
-  formatRubricScore,
 } from "@/lib/constants/scoring-rubric";
 import {
   countDeficiencies,
@@ -66,9 +63,6 @@ type ItemState = {
   itemId: string;
   sectionId: string;
   category: string;
-  score: number | null;
-  levelLabel: string | null;
-  repeatUnfixed: boolean;
   note: string;
   photos: PhotoEntry[];
 };
@@ -89,21 +83,34 @@ function buildInitialItems(): ItemState[] {
       itemId: item.id,
       sectionId: section.id,
       category: item.title,
-      score: null,
-      levelLabel: null,
-      repeatUnfixed: false,
       note: "",
       photos: [],
     })),
   );
 }
 
-function effectiveScore(item: ItemState): number | null {
-  if (item.repeatUnfixed) return REPEAT_UNFIXED_PENALTY;
-  return item.score;
+/** 有照片即記 1 項缺失（每天每項最多 1 次，不另算分數） */
+const DEFICIENCY_SCORE = -1;
+
+function itemHasDeficiency(item: ItemState): boolean {
+  return item.photos.length > 0;
+}
+
+function buildPublishCategories(items: ItemState[]) {
+  return items
+    .filter((c) => c.photos.length > 0)
+    .map((c) => ({
+      category: c.category,
+      score_deduction: DEFICIENCY_SCORE,
+      scored: true,
+      note: c.note || `${c.category}巡察佐證`,
+      photo_urls: c.photos.map((p) => p.url),
+    }));
 }
 
 export function InspectForm({ classId }: { classId?: string }) {
+  const router = useRouter();
+  const { classId: pinnedClassId } = usePinnedClass();
   const selected = CLASS_ROSTER.find((c) => c.class_id === classId);
   const cameraRef = useRef<HTMLInputElement>(null);
   const albumRef = useRef<HTMLInputElement>(null);
@@ -122,6 +129,13 @@ export function InspectForm({ classId }: { classId?: string }) {
     null,
   );
   const [lineText, setLineText] = useState<string | null>(null);
+  const [authDetailsOpen, setAuthDetailsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!classId && pinnedClassId) {
+      router.replace(`/inspect/${pinnedClassId}`);
+    }
+  }, [classId, pinnedClassId, router]);
 
   useEffect(() => {
     return subscribeAuth((next) => {
@@ -201,53 +215,32 @@ export function InspectForm({ classId }: { classId?: string }) {
   }, []);
 
   const isAdmin = profile?.role === "admin";
+  const uploadBlockedReason = useMemo(() => {
+    if (!isFirebaseConfigured()) return null;
+    if (!user) {
+      return "請先按右上角「組長」登入，才能上傳巡察照片並發布到雲端。";
+    }
+    if (profile === undefined) return null;
+    if (!isAdmin) {
+      return "此帳號沒有 admin 權限。請在 Firestore 建立 users/{你的UID}，欄位 role=admin。";
+    }
+    return null;
+  }, [user, profile, isAdmin]);
+  const canUpload = uploadBlockedReason === null;
 
-  const scoredItems = useMemo(
-    () => items.filter((i) => effectiveScore(i) !== null),
+  const deficientItems = useMemo(
+    () => items.filter(itemHasDeficiency),
     [items],
   );
-
-  const totalScore = useMemo(
-    () =>
-      computeInspectionTotal(
-        scoredItems.map((i) => effectiveScore(i) as number),
-      ),
-    [scoredItems],
-  );
-
-  const scoreDelta = totalScore - SCORE_BASE;
-  const deficiencyCount = useMemo(
-    () =>
-      countDeficiencies(
-        scoredItems.map((i) => effectiveScore(i) as number),
-      ),
-    [scoredItems],
-  );
+  const deficiencyCount = deficientItems.length;
   const photoCount = items.reduce((sum, i) => sum + i.photos.length, 0);
 
-  function updateItem(itemId: string, patch: Partial<ItemState>) {
-    setItems((prev) =>
-      prev.map((i) => (i.itemId === itemId ? { ...i, ...patch } : i)),
-    );
-  }
-
-  function selectLevel(itemId: string, score: number, label: string) {
-    setItems((prev) =>
-      prev.map((i) => {
-        if (i.itemId !== itemId) return i;
-        const same = i.score === score && i.levelLabel === label && !i.repeatUnfixed;
-        if (same) {
-          return { ...i, score: null, levelLabel: null };
-        }
-        return {
-          ...i,
-          score,
-          levelLabel: label,
-          repeatUnfixed: false,
-        };
-      }),
-    );
-  }
+  const burstSectionItems = useMemo(() => {
+    if (!activeItemId) return [];
+    const sectionId = items.find((i) => i.itemId === activeItemId)?.sectionId;
+    if (!sectionId) return [];
+    return items.filter((i) => i.sectionId === sectionId);
+  }, [items, activeItemId]);
 
   function removePhoto(itemId: string, photoId: string) {
     const target = items
@@ -275,6 +268,10 @@ export function InspectForm({ classId }: { classId?: string }) {
     const used = photoCountRef.current[itemId] ?? item.photos.length;
     if (used >= MAX_PHOTOS_PER_ITEM) {
       setMessage(`${item.category} 最多 ${MAX_PHOTOS_PER_ITEM} 張。`);
+      return;
+    }
+    if (uploadBlockedReason) {
+      setMessage(uploadBlockedReason);
       return;
     }
     photoCountRef.current[itemId] = used + 1;
@@ -309,6 +306,10 @@ export function InspectForm({ classId }: { classId?: string }) {
         return;
       } catch (err) {
         if (!isNetworkError(err) && String(err) !== "Error: offline") {
+          const msg = err instanceof Error ? err.message : "上傳失敗";
+          if (/登入|憑證|admin|權限/i.test(msg)) {
+            throw new Error(`${msg}（請先按右上角「組長」登入）`);
+          }
           throw err;
         }
         const photoId = newPhotoId();
@@ -403,8 +404,8 @@ export function InspectForm({ classId }: { classId?: string }) {
       setMessage("請先選擇班級");
       return;
     }
-    if (scoredItems.length === 0 && photoCount === 0) {
-      setMessage("請先至少點選一項評分標準，或拍一張照片後再發布。");
+    if (photoCount === 0) {
+      setMessage("請至少拍一張照片再發布（有照片即記缺失，每項每天最多１次）。");
       return;
     }
 
@@ -484,52 +485,22 @@ export function InspectForm({ classId }: { classId?: string }) {
     setLineText(null);
     setMessage(
       publishMode === "append"
-        ? "正在追加照片／評分…"
+        ? "正在追加照片…"
         : "正在寫入班級相簿…",
     );
     try {
-      const withPhotos = publishItems.filter((i) => i.photos.length > 0);
+      const withPhotos = publishItems.filter(itemHasDeficiency);
       const cover = withPhotos[0]?.photos[0]?.url;
       const summaryBlog =
         summary.trim() ||
-        (scoredItems.length || withPhotos.length
-          ? [...scoredItems, ...withPhotos]
-              .filter(
-                (c, i, arr) =>
-                  arr.findIndex((x) => x.itemId === c.itemId) === i,
-              )
-              .map((c) => {
-                const sc = effectiveScore(c);
-                const tag =
-                  sc === null
-                    ? "佐證"
-                    : sc < 0
-                      ? `待改善 ${formatRubricScore(sc)}`
-                      : sc > 0
-                        ? `加分 ${formatRubricScore(sc)}`
-                        : "持平";
-                return `${c.category}（${tag}${c.levelLabel ? `：${c.levelLabel}` : ""}${c.photos.length ? ` ${c.photos.length} 張` : ""}）`;
-              })
+        (withPhotos.length
+          ? withPhotos
+              .map((c) => `${c.category}（${c.photos.length} 張）`)
               .join("；")
           : "各區整潔，維持良好。");
 
       const inspectorId = auth?.currentUser?.uid ?? "local_inspector";
-      const payloadCats = publishItems.map((c) => {
-        const sc = effectiveScore(c);
-        const scored = sc !== null;
-        const noteParts = [
-          c.repeatUnfixed ? "重複未改善" : "",
-          c.levelLabel && !c.repeatUnfixed ? c.levelLabel : "",
-          c.note,
-        ].filter(Boolean);
-        return {
-          category: c.category,
-          score_deduction: scored ? (sc as number) : 0,
-          scored,
-          note: noteParts.join("｜"),
-          photo_urls: c.photos.map((p) => p.url),
-        };
-      });
+      const payloadCats = buildPublishCategories(publishItems);
 
       let inspection: InspectionDoc;
       let wroteCloud = false;
@@ -546,10 +517,8 @@ export function InspectForm({ classId }: { classId?: string }) {
         wroteCloud = true;
         setExistingToday(inspection);
       } else {
-        const scores = payloadCats
-          .filter((c) => c.scored)
-          .map((c) => c.score_deduction);
-        const hasPenalty = scores.some((s) => s < 0);
+        const scores = payloadCats.map((c) => c.score_deduction);
+        const hasPenalty = scores.length > 0;
         const prevLocal = existing;
         const status: InspectionStatus =
           publishMode === "append" && prevLocal && scores.length === 0
@@ -562,10 +531,7 @@ export function InspectForm({ classId }: { classId?: string }) {
           date: taiwanDateString(),
           class_id: classId,
           inspector_id: inspectorId,
-          total_score:
-            publishMode === "append" && prevLocal && scores.length === 0
-              ? prevLocal.total_score
-              : computeInspectionTotal(scores),
+          total_score: computeInspectionTotal(scores),
           deficiency_count:
             publishMode === "append" && prevLocal && scores.length === 0
               ? (prevLocal.deficiency_count ?? 0)
@@ -584,23 +550,10 @@ export function InspectForm({ classId }: { classId?: string }) {
         const stamp = new Date().toTimeString().slice(0, 8);
         const localItems = payloadCats.flatMap((c) => {
           const urls = c.photo_urls ?? [];
-          if (!c.scored && urls.length === 0 && !c.note) return [];
-          if (urls.length === 0) {
-            return [
-              {
-                inspection_id: inspection.inspection_id,
-                category: c.category,
-                score_deduction: c.scored ? c.score_deduction : 0,
-                note: c.note,
-                photo_url: "",
-                photo_timestamp: stamp,
-              },
-            ];
-          }
           return urls.map((url, i) => ({
             inspection_id: inspection.inspection_id,
             category: c.category,
-            score_deduction: i === 0 && c.scored ? c.score_deduction : 0,
+            score_deduction: i === 0 ? DEFICIENCY_SCORE : 0,
             note:
               urls.length > 1
                 ? `${c.note || c.category}（${i + 1}/${urls.length}）`
@@ -619,7 +572,7 @@ export function InspectForm({ classId }: { classId?: string }) {
 
       await broadcastInspection(inspection);
 
-      const newPenalty = payloadCats.some((c) => c.scored && c.score_deduction < 0);
+      const newPenalty = payloadCats.length > 0;
       if (
         inspection.status === "pending_fix" &&
         (publishMode !== "append" || newPenalty)
@@ -650,13 +603,13 @@ export function InspectForm({ classId }: { classId?: string }) {
         );
       }
 
+      const publishedCount = inspection.deficiency_count ?? deficiencyCount;
       const statusHint =
-        inspection.status === "pass"
-          ? "狀態合格（無扣分項）。"
+        inspection.status === "pending_fix"
+          ? `狀態待改善（${formatDeficiency(publishedCount)}）。`
           : inspection.status === "fixed"
             ? "狀態已銷案。"
-            : "狀態為待改善（含扣分項）。";
-      const publishedCount = inspection.deficiency_count ?? deficiencyCount;
+            : "狀態合格（無照片）。";
       setLineText(
         buildFixLineText({
           className: selected.class_name,
@@ -696,13 +649,10 @@ export function InspectForm({ classId }: { classId?: string }) {
     <div className="space-y-3 sm:space-y-4">
       <section className="panel p-3 sm:p-4">
         <h1 className="font-[family-name:var(--font-display)] text-xl font-bold text-mint sm:text-2xl">
-          巡察拍照與評分
+          巡察拍照
         </h1>
         <p className="mt-1 text-sm text-muted">
-          依衛生組標準逐項點選；公開顯示改為「缺失次數」，基準分僅供內部對照。
-        </p>
-        <p className="mt-1.5 rounded-md bg-coral/10 px-2.5 py-1.5 text-xs text-coral">
-          {SCORING_RUBRIC_META.globalNote}
+          有照片即記缺失，每項每天最多 1 次；導師當日改善並確認後不再重複計次。
         </p>
         <p
           className={`mt-2 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm ${
@@ -713,156 +663,136 @@ export function InspectForm({ classId }: { classId?: string }) {
         >
           {!user ? (
             <>
-              尚未登入：發布不會進全校相簿。{" "}
+              ⚠️ 請先登入組長，發布才會進全校相簿。{" "}
               <Link href="/login" className="underline">
                 前往登入
               </Link>
             </>
           ) : profile === undefined ? (
-            <>已登入：{user.email ?? user.uid}｜正在檢查 admin 權限…</>
+            <>正在檢查發布權限…</>
           ) : isAdmin ? (
-            <>
-              已登入：{user.email}｜權限正常（admin）｜UID：
-              {user.uid.slice(0, 8)}…
-            </>
+            <>✅ 可發布到雲端（{user.email ?? "組長"}）</>
           ) : (
-            <>
-              已登入：{user.email}｜但沒有 admin 權限。
-              <br />
-              UID：<span className="font-mono">{user.uid}</span>
-              <br />
-              Firestore 應有文件{" "}
-              <span className="font-mono">users/{user.uid}</span>，欄位{" "}
-              <span className="font-mono">role = admin</span>
-              （目前：{profile?.role ?? "找不到文件"}）
-              {profileError ? `｜${profileError}` : ""}
-            </>
+            <>❌ 已登入但沒有組長權限，無法發布到雲端。</>
           )}
         </p>
+        {user && profile !== undefined && !isAdmin ? (
+          <details
+            className="mt-1 text-[11px] text-muted"
+            open={authDetailsOpen}
+            onToggle={(e) =>
+              setAuthDetailsOpen((e.target as HTMLDetailsElement).open)
+            }
+          >
+            <summary className="cursor-pointer underline">展開技術說明</summary>
+            <p className="mt-1">
+              UID：<span className="font-mono">{user.uid}</span>
+              <br />
+              Firestore 需有 <span className="font-mono">users/{user.uid}</span>
+              ，欄位 <span className="font-mono">role = admin</span>
+              （目前：{profile?.role ?? "找不到文件"}）
+              {profileError ? `｜${profileError}` : ""}
+            </p>
+          </details>
+        ) : null}
         {selected ? (
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-leaf/15 px-3 py-2">
             <p className="text-sm font-semibold text-ink">
               {selected.class_name}（{selected.class_id}）
               <span className="ml-2 font-normal text-muted">
-                已評 {scoredItems.length}/{items.length}｜照片 {photoCount}
+                待發布 {deficiencyCount} 項｜照片 {photoCount}
               </span>
             </p>
             <div className="text-right">
               <p className="font-[family-name:var(--font-display)] text-2xl font-bold text-mint">
                 {deficiencyCount}
               </p>
-              <p className="text-[11px] text-muted">
-                今日缺失
-                {scoreDelta !== 0 ? `｜對照 ${totalScore}` : ""}
-              </p>
+              <p className="text-[11px] text-muted">本次缺失項</p>
             </div>
           </div>
         ) : (
-          <p className="mt-2 text-sm text-muted">請先選擇班級再評分。</p>
+          <p className="mt-2 text-sm text-muted">
+            請按右上角「選班」選擇班級。
+          </p>
         )}
       </section>
 
-      <section className="panel p-3 sm:p-4">
-        <h2 className="mb-2 text-sm font-semibold text-ink">選擇班級</h2>
-        <p className="mb-2 text-[11px] text-muted">
-          國中為班號；高中為忠孝仁愛信。共 {CLASS_ROSTER.length} 班。
-        </p>
-        <ClassRosterPicker selectedId={classId} />
-      </section>
-
-      {classId && selected ? (
-        <ConfirmImprovedPanel
-          classId={classId}
-          classLabel={selected.class_name}
-        />
-      ) : null}
-
       {classId ? (
         <>
+          {uploadBlockedReason ? (
+            <p className="rounded-lg border border-coral/40 bg-coral/10 px-3 py-2 text-sm text-coral">
+              {uploadBlockedReason}{" "}
+              {!user ? (
+                <Link href="/login" className="font-semibold underline">
+                  前往登入
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
           <section className="panel p-3 sm:p-4">
-            <h2 className="mb-2 text-sm font-semibold text-ink">
-              {SCORING_RUBRIC_META.title}
-            </h2>
+            <h2 className="mb-2 text-sm font-semibold text-ink">巡察項目</h2>
             <p className="mb-3 text-[11px] text-muted">
-              {SCORING_RUBRIC_META.revision}｜點同一檔次可取消；「重複未改善」固定
-              {formatRubricScore(REPEAT_UNFIXED_PENALTY)}。
+              逐項拍照即可，不需手動扣分；同一項目今天已記過缺失的，再拍只會追加照片。
             </p>
 
             <div className="space-y-3">
-              {SCORING_RUBRIC.map((section, sectionIndex) => (
+              {SCORING_RUBRIC.map((section) => {
+                const sectionShotCount = items.filter(
+                  (i) => i.sectionId === section.id && i.photos.length > 0,
+                ).length;
+                const sortedItems = [...section.items].sort((a, b) => {
+                  const aN =
+                    items.find((i) => i.itemId === a.id)?.photos.length ?? 0;
+                  const bN =
+                    items.find((i) => i.itemId === b.id)?.photos.length ?? 0;
+                  return (bN > 0 ? 1 : 0) - (aN > 0 ? 1 : 0);
+                });
+                return (
                 <details
                   key={section.id}
-                  open={sectionIndex === 0}
                   className="rounded-lg border border-line"
                 >
                   <summary className="cursor-pointer px-3 py-2.5 text-sm font-semibold text-ink">
                     {section.title}
                     <span className="ml-2 text-xs font-normal text-muted">
-                      已評{" "}
-                      {
-                        items.filter(
-                          (i) =>
-                            i.sectionId === section.id &&
-                            effectiveScore(i) !== null,
-                        ).length
-                      }
-                      /{section.items.length}
+                      已拍 {sectionShotCount}/{section.items.length}
                     </span>
                   </summary>
                   <div className="space-y-2 border-t border-line p-2.5">
                     {section.intro ? (
                       <p className="text-[11px] text-muted">{section.intro}</p>
                     ) : null}
-                    {section.items.map((rubricItem) => {
+                    {sortedItems.map((rubricItem) => {
                       const state = items.find(
                         (i) => i.itemId === rubricItem.id,
                       )!;
-                      const sc = effectiveScore(state);
+                      const hasPhotos = state.photos.length > 0;
                       return (
                         <div
                           key={rubricItem.id}
                           className={`rounded-lg border p-2.5 ${
-                            sc !== null && sc < 0
+                            hasPhotos
                               ? "alert-box bg-coral/5"
-                              : sc !== null && sc > 0
-                                ? "border-mint/40 bg-leaf/10"
-                                : "border-line bg-paper/80"
+                              : "border-line bg-paper/80"
                           }`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
                               <p className="text-sm font-semibold text-ink">
-                                {rubricItem.title}{" "}
-                                <span className="text-xs font-normal text-muted">
-                                  ({rubricItem.range})
-                                </span>
+                                {rubricItem.title}
                               </p>
-                              {sc !== null ? (
-                                <p
-                                  className={`text-xs font-semibold ${
-                                    sc > 0
-                                      ? "text-mint"
-                                      : sc < 0
-                                        ? "text-coral"
-                                        : "text-muted"
-                                  }`}
-                                >
-                                  {formatRubricScore(sc)}
-                                  {state.repeatUnfixed
-                                    ? "（重複未改善）"
-                                    : state.levelLabel
-                                      ? `｜${state.levelLabel}`
-                                      : ""}
-                                </p>
-                              ) : (
-                                <p className="text-xs text-muted">尚未評分</p>
-                              )}
+                              <p className="text-xs text-muted">
+                                {hasPhotos
+                                  ? `已拍 ${state.photos.length} 張（待發布）`
+                                  : "尚未拍照"}
+                              </p>
                             </div>
                             <div className="flex gap-1.5">
                               <button
                                 type="button"
                                 disabled={
                                   busy ||
+                                  !canUpload ||
                                   state.photos.length >= MAX_PHOTOS_PER_ITEM
                                 }
                                 onClick={() => {
@@ -877,6 +807,7 @@ export function InspectForm({ classId }: { classId?: string }) {
                                 type="button"
                                 disabled={
                                   busy ||
+                                  !canUpload ||
                                   state.photos.length >= MAX_PHOTOS_PER_ITEM
                                 }
                                 onClick={() => {
@@ -890,79 +821,11 @@ export function InspectForm({ classId }: { classId?: string }) {
                             </div>
                           </div>
 
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {rubricItem.levels.map((level) => {
-                              const active =
-                                !state.repeatUnfixed &&
-                                state.score === level.score &&
-                                state.levelLabel === level.label;
-                              return (
-                                <button
-                                  key={`${rubricItem.id}-${level.label}`}
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    selectLevel(
-                                      rubricItem.id,
-                                      level.score,
-                                      level.label,
-                                    )
-                                  }
-                                  className={`rounded-md border px-2 py-1 text-left text-[11px] leading-snug transition sm:text-xs ${
-                                    active
-                                      ? level.score < 0
-                                        ? "border-coral bg-coral text-white"
-                                        : level.score > 0
-                                          ? "border-mint bg-mint text-white"
-                                          : "border-strong bg-strong text-white"
-                                      : "border-line bg-paper text-ink hover:border-mint"
-                                  }`}
-                                >
-                                  <span className="font-semibold tabular-nums">
-                                    {formatRubricScore(level.score)}
-                                  </span>{" "}
-                                  {level.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          <label className="mt-2 flex items-center gap-2 text-xs text-coral">
-                            <input
-                              type="checkbox"
-                              checked={state.repeatUnfixed}
-                              disabled={busy}
-                              onChange={(e) =>
-                                updateItem(rubricItem.id, {
-                                  repeatUnfixed: e.target.checked,
-                                })
-                              }
-                            />
-                            重複未改善（
-                            {formatRubricScore(REPEAT_UNFIXED_PENALTY)}）
-                          </label>
-
                           {rubricItem.note ? (
                             <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
                               ※ {rubricItem.note}
                             </p>
                           ) : null}
-
-                          <label className="mt-2 block text-xs text-muted">
-                            備註（選填）
-                            <input
-                              type="text"
-                              value={state.note}
-                              disabled={busy}
-                              onChange={(e) =>
-                                updateItem(rubricItem.id, {
-                                  note: e.target.value,
-                                })
-                              }
-                              placeholder="補充說明"
-                              className="mt-1 w-full rounded-md border border-line px-2 py-1 text-ink"
-                            />
-                          </label>
 
                           {state.photos.length > 0 ? (
                             <div className="mt-2 grid grid-cols-3 gap-1.5 sm:grid-cols-4">
@@ -999,7 +862,8 @@ export function InspectForm({ classId }: { classId?: string }) {
                     })}
                   </div>
                 </details>
-              ))}
+              );
+              })}
             </div>
 
             {cameraOpen && activeItemId ? (
@@ -1016,7 +880,7 @@ export function InspectForm({ classId }: { classId?: string }) {
                       .length ??
                     0)
                 }
-                items={items.map((i) => ({
+                items={burstSectionItems.map((i) => ({
                   id: i.itemId,
                   label: i.category,
                   remaining:
@@ -1055,9 +919,9 @@ export function InspectForm({ classId }: { classId?: string }) {
           </section>
 
           <section className="panel p-3 sm:p-4">
-            <h2 className="mb-2 text-sm font-semibold text-ink">環境說明</h2>
+            <h2 className="mb-2 text-sm font-semibold text-ink">環境說明（選填）</h2>
             <p className="mb-1.5 text-[11px] text-muted">
-              點選罐頭文字帶入（可再改字）；也可直接打字。
+              可點罐頭文字或自行輸入；不填則自動帶入拍照項目摘要。
             </p>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {SUMMARY_PRESETS.map((preset) => {
@@ -1083,7 +947,7 @@ export function InspectForm({ classId }: { classId?: string }) {
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               rows={2}
-              placeholder="可自動帶入各項評分摘要，也可自行撰寫…"
+              placeholder="可自動帶入各項拍照摘要，也可自行撰寫…"
               className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm outline-none ring-mint focus:ring-2"
             />
             {summary ? (
@@ -1148,6 +1012,24 @@ export function InspectForm({ classId }: { classId?: string }) {
             ) : null}
             {lineText ? <CopyLineButton text={lineText} /> : null}
           </section>
+
+          {selected ? (
+            <details className="panel">
+              <summary className="cursor-pointer list-none p-3 text-sm font-semibold text-ink sm:p-4 [&::-webkit-details-marker]:hidden">
+                審查改善結果
+                <span className="ml-2 text-xs font-normal text-muted">
+                  有導師回報時點開
+                </span>
+              </summary>
+              <div className="border-t border-line px-3 pb-3 pt-2 sm:px-4">
+                <ConfirmImprovedPanel
+                  embedded
+                  classId={classId}
+                  classLabel={selected.class_name}
+                />
+              </div>
+            </details>
+          ) : null}
         </>
       ) : null}
     </div>

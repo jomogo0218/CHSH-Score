@@ -1,0 +1,941 @@
+[
+  {
+    "date": "115/8/31",
+    "date_iso": "2026-08-31",
+    "weekday": "一",
+    "type": "Lunch",
+    "dishes": [
+      "蜜汁雞腿",
+      "麻婆豆腐",
+      "炸甜不辣",
+      "開陽胡瓜",
+      "炒青菜",
+      "綠豆湯"
+    ],
+    "nutrition": {
+      "calories": 804.6,
+      "protein": 28.0,
+      "fat": 25.0,
+      "carbs": 116.9
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/8"
+  },
+  {
+    "date": "115/9/1",
+    "date_iso": "2026-09-01",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "雞肉飯",
+      "香雞堡",
+      "五更常旺",
+      "炒青菜",
+      "味噌湯"
+    ],
+    "nutrition": {
+      "calories": 823.6,
+      "protein": 28.9,
+      "fat": 26.0,
+      "carbs": 118.5
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/2",
+    "date_iso": "2026-09-02",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "筍干滷肉",
+      "白菜滷",
+      "三杯杏鮑菇",
+      "鮮奶饅頭",
+      "炒青菜",
+      "冬瓜湯"
+    ],
+    "nutrition": {
+      "calories": 793.0,
+      "protein": 27.0,
+      "fat": 25.0,
+      "carbs": 115.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/3",
+    "date_iso": "2026-09-03",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "糖醋雞丁",
+      "蠔油珍菇",
+      "碎脯蛋",
+      "絲瓜麵線",
+      "炒青菜",
+      "牛蒡湯"
+    ],
+    "nutrition": {
+      "calories": 811.0,
+      "protein": 25.0,
+      "fat": 27.0,
+      "carbs": 117.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/4",
+    "date_iso": "2026-09-04",
+    "weekday": "五",
+    "type": "Lunch",
+    "dishes": [
+      "洋蔥肉燥",
+      "紅豆麻糬",
+      "關東煮",
+      "麻油米血",
+      "炒青菜",
+      "榨菜肉絲湯"
+    ],
+    "nutrition": {
+      "calories": 804.6,
+      "protein": 30.0,
+      "fat": 25.0,
+      "carbs": 120.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/7",
+    "date_iso": "2026-09-07",
+    "weekday": "一",
+    "type": "Lunch",
+    "dishes": [
+      "京醬肉絲",
+      "花枝丸",
+      "醬燒豆腐",
+      "滷筍干",
+      "炒青菜",
+      "椰果紅茶"
+    ],
+    "nutrition": {
+      "calories": 791.0,
+      "protein": 28.0,
+      "fat": 23.0,
+      "carbs": 118.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/8",
+    "date_iso": "2026-09-08",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "日式豬排",
+      "咖哩洋芋",
+      "酸菜麵腸",
+      "如意銀芽",
+      "炒青菜",
+      "香菇雞湯"
+    ],
+    "nutrition": {
+      "calories": 802.0,
+      "protein": 30.0,
+      "fat": 26.0,
+      "carbs": 112.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/9",
+    "date_iso": "2026-09-09",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "海結滷肉",
+      "炸糯米捲",
+      "豆輪肉末",
+      "包子",
+      "炒青菜",
+      "冬菜冬粉湯"
+    ],
+    "nutrition": {
+      "calories": 792.0,
+      "protein": 28.0,
+      "fat": 24.0,
+      "carbs": 116.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/10",
+    "date_iso": "2026-09-10",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "醬燒雞",
+      "蒸蛋",
+      "沙茶豆腐煲",
+      "白菜滷",
+      "炒青菜",
+      "紫菜蛋花湯"
+    ],
+    "nutrition": {
+      "calories": 801.0,
+      "protein": 27.0,
+      "fat": 25.0,
+      "carbs": 117.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/11",
+    "date_iso": "2026-09-11",
+    "weekday": "五",
+    "type": "Lunch",
+    "dishes": [
+      "蔥爆肉片",
+      "香菇貢丸",
+      "螞蟻上樹",
+      "速炒玉米粒",
+      "炒青菜",
+      "味曾豆腐湯"
+    ],
+    "nutrition": {
+      "calories": 733.0,
+      "protein": 25.0,
+      "fat": 25.0,
+      "carbs": 102.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/14",
+    "date_iso": "2026-09-14",
+    "weekday": "一",
+    "type": "Lunch",
+    "dishes": [
+      "咖哩雞腿",
+      "獅子頭",
+      "滷黑豆干丁",
+      "玉米肉沫",
+      "炒青菜",
+      "榨菜肉絲湯"
+    ],
+    "nutrition": {
+      "calories": 823.0,
+      "protein": 28.0,
+      "fat": 27.0,
+      "carbs": 117.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/15",
+    "date_iso": "2026-09-15",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "黑胡椒豬柳",
+      "麻婆豆腐",
+      "翠綠杏鮑菇",
+      "香菇花蒲",
+      "炒青菜",
+      "紅豆湯"
+    ],
+    "nutrition": {
+      "calories": 815.0,
+      "protein": 27.0,
+      "fat": 25.0,
+      "carbs": 118.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/16",
+    "date_iso": "2026-09-16",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "白醬義大利麵",
+      "香雞堡",
+      "速炒小瓜",
+      "炒青菜",
+      "紫菜蛋花湯"
+    ],
+    "nutrition": {
+      "calories": 801.5,
+      "protein": 27.4,
+      "fat": 24.3,
+      "carbs": 118.3
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/17",
+    "date_iso": "2026-09-17",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "照燒雞",
+      "洋蔥炒蛋",
+      "黃瓜鮮燴",
+      "銀芽豆包",
+      "炒青菜",
+      "豬血湯"
+    ],
+    "nutrition": {
+      "calories": 810.5,
+      "protein": 27.8,
+      "fat": 25.3,
+      "carbs": 117.9
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/18",
+    "date_iso": "2026-09-18",
+    "weekday": "五",
+    "type": "Lunch",
+    "dishes": [
+      "貢丸肉燥",
+      "花枝排",
+      "炒三鮮",
+      "紅悶金瓜",
+      "炒青菜",
+      "玉米濃湯"
+    ],
+    "nutrition": {
+      "calories": 806.3,
+      "protein": 27.1,
+      "fat": 25.5,
+      "carbs": 117.1
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/21",
+    "date_iso": "2026-09-21",
+    "weekday": "一",
+    "type": "Lunch",
+    "dishes": [
+      "蒙古肉片",
+      "蝦仁卷",
+      "三杯杏鮑菇",
+      "翠綠貢丸",
+      "炒青菜",
+      "味噌湯"
+    ],
+    "nutrition": {
+      "calories": 797.0,
+      "protein": 28.0,
+      "fat": 25.0,
+      "carbs": 115.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/22",
+    "date_iso": "2026-09-22",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "打拋豬肉",
+      "酸菜麵腸",
+      "家常豆腐",
+      "螞蟻上樹",
+      "炒青菜",
+      "蘿蔔湯"
+    ],
+    "nutrition": {
+      "calories": 812.0,
+      "protein": 27.7,
+      "fat": 25.3,
+      "carbs": 117.1
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/23",
+    "date_iso": "2026-09-23",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "蔥油雞",
+      "台北米血糕",
+      "塔香茄子",
+      "速炒洋芋",
+      "炒青菜",
+      "蔬菜湯"
+    ],
+    "nutrition": {
+      "calories": 801.5,
+      "protein": 27.4,
+      "fat": 24.3,
+      "carbs": 118.3
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/24",
+    "date_iso": "2026-09-24",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "炸雞排",
+      "紅蘿蔔炒蛋",
+      "銀芽雙色",
+      "開陽胡瓜",
+      "炒青菜",
+      "冬瓜山粉圓"
+    ],
+    "nutrition": {
+      "calories": 823.6,
+      "protein": 28.9,
+      "fat": 26.0,
+      "carbs": 118.5
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/29",
+    "date_iso": "2026-09-29",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "古早味肉燥",
+      "咖哩杏鮑菇",
+      "蔥燒豆腐",
+      "絲瓜麵線",
+      "炒青菜",
+      "金茸三絲湯"
+    ],
+    "nutrition": {
+      "calories": 812.0,
+      "protein": 27.7,
+      "fat": 25.3,
+      "carbs": 117.1
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/9/30",
+    "date_iso": "2026-09-30",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "三杯雞塊",
+      "糯米捲",
+      "燴冬瓜",
+      "麵筋珍菇",
+      "炒青菜",
+      "海芽湯"
+    ],
+    "nutrition": {
+      "calories": 806.3,
+      "protein": 27.1,
+      "fat": 25.5,
+      "carbs": 117.1
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/9"
+  },
+  {
+    "date": "115/10/1",
+    "date_iso": "2026-10-01",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "咖哩雞翅丁",
+      "香菇貢丸",
+      "滷筍干",
+      "銀芽雙色",
+      "炒青菜",
+      "鄉下濃湯"
+    ],
+    "nutrition": {
+      "calories": 810.5,
+      "protein": 27.8,
+      "fat": 25.3,
+      "carbs": 117.9
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/2",
+    "date_iso": "2026-10-02",
+    "weekday": "五",
+    "type": "Lunch",
+    "dishes": [
+      "沙茶肉片(加小黑輪)",
+      "日式蒸蛋",
+      "白菜滷",
+      "黑胡椒玉米粒",
+      "炒青菜",
+      "豬血湯"
+    ],
+    "nutrition": {
+      "calories": 785.0,
+      "protein": 27.9,
+      "fat": 22.6,
+      "carbs": 117.5
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/5",
+    "date_iso": "2026-10-05",
+    "weekday": "一",
+    "type": "Lunch",
+    "dishes": [
+      "花瓜雞",
+      "滷花枝丸",
+      "炒筍絲羹",
+      "沙茶空心菜",
+      "炒青菜",
+      "綠豆湯"
+    ],
+    "nutrition": {
+      "calories": 823.0,
+      "protein": 28.0,
+      "fat": 27.0,
+      "carbs": 117.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/6",
+    "date_iso": "2026-10-06",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "蘿蔔滷肉",
+      "玉米炒蛋",
+      "麻婆豆腐",
+      "白菜羹",
+      "炒青菜",
+      "冬菜冬粉湯"
+    ],
+    "nutrition": {
+      "calories": 815.0,
+      "protein": 27.0,
+      "fat": 25.0,
+      "carbs": 118.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/7",
+    "date_iso": "2026-10-07",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "香腸炒飯",
+      "無骨雞排",
+      "沙茶刺瓜",
+      "炒青菜",
+      "味噌湯"
+    ],
+    "nutrition": {
+      "calories": 801.5,
+      "protein": 27.4,
+      "fat": 24.3,
+      "carbs": 118.3
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/8",
+    "date_iso": "2026-10-08",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "三杯雞",
+      "炸春捲",
+      "翠綠鮮菇",
+      "雙色銀芽",
+      "炒青菜",
+      "蘿蔔湯"
+    ],
+    "nutrition": {
+      "calories": 810.5,
+      "protein": 27.8,
+      "fat": 25.3,
+      "carbs": 117.9
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/12",
+    "date_iso": "2026-10-12",
+    "weekday": "一",
+    "type": "Lunch",
+    "dishes": [
+      "豆干肉燥",
+      "薯條",
+      "蒸蛋",
+      "薑絲海根",
+      "炒青菜",
+      "海芽湯"
+    ],
+    "nutrition": {
+      "calories": 823.0,
+      "protein": 28.0,
+      "fat": 27.0,
+      "carbs": 117.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/13",
+    "date_iso": "2026-10-13",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "無骨雞排",
+      "燒賣",
+      "豆輪肉末",
+      "咖哩洋芋",
+      "炒青菜",
+      "玉米濃湯"
+    ],
+    "nutrition": {
+      "calories": 814.5,
+      "protein": 27.8,
+      "fat": 25.7,
+      "carbs": 118.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/14",
+    "date_iso": "2026-10-14",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "京都大排",
+      "薑絲麵腸",
+      "紅燒油腐",
+      "銀芽雞絲",
+      "炒青菜",
+      "冬瓜排骨湯"
+    ],
+    "nutrition": {
+      "calories": 801.5,
+      "protein": 27.4,
+      "fat": 24.3,
+      "carbs": 118.3
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/15",
+    "date_iso": "2026-10-15",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "糖醋雞丁",
+      "饅頭",
+      "三杯杏鮑菇",
+      "酸菜豬血",
+      "炒青菜",
+      "冬瓜山粉圓"
+    ],
+    "nutrition": {
+      "calories": 800.3,
+      "protein": 27.4,
+      "fat": 24.3,
+      "carbs": 118.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/16",
+    "date_iso": "2026-10-16",
+    "weekday": "五",
+    "type": "Lunch",
+    "dishes": [
+      "照燒肉片",
+      "椒鹽甜不辣",
+      "玉米三色",
+      "沙茶海茸",
+      "炒青菜",
+      "翡翠湯"
+    ],
+    "nutrition": {
+      "calories": 797.6,
+      "protein": 27.7,
+      "fat": 24.0,
+      "carbs": 117.7
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/19",
+    "date_iso": "2026-10-19",
+    "weekday": "一",
+    "type": "Lunch",
+    "dishes": [
+      "宮保雞丁",
+      "黑胡椒豆芽菜",
+      "五香豆干丁",
+      "筍絲蛋",
+      "炒青菜",
+      "蘿蔔湯"
+    ],
+    "nutrition": {
+      "calories": 785.0,
+      "protein": 27.9,
+      "fat": 22.6,
+      "carbs": 117.5
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/20",
+    "date_iso": "2026-10-20",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "咖哩雞丁",
+      "燒賣",
+      "家常豆腐",
+      "沙茶粉絲",
+      "炒青菜",
+      "紫菜蛋花湯"
+    ],
+    "nutrition": {
+      "calories": 802.5,
+      "protein": 28.5,
+      "fat": 24.5,
+      "carbs": 117.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/21",
+    "date_iso": "2026-10-21",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "雞絲飯",
+      "紅豆麻糬",
+      "開陽胡瓜",
+      "炒青菜",
+      "味曾豆腐湯"
+    ],
+    "nutrition": {
+      "calories": 804.6,
+      "protein": 28.0,
+      "fat": 25.0,
+      "carbs": 116.9
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/22",
+    "date_iso": "2026-10-22",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "洋芋燉肉",
+      "紅燒麵筋",
+      "炸花枝丸",
+      "白菜滷",
+      "炒青菜",
+      "冬菜冬粉湯"
+    ],
+    "nutrition": {
+      "calories": 823.6,
+      "protein": 28.9,
+      "fat": 26.0,
+      "carbs": 118.5
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/23",
+    "date_iso": "2026-10-23",
+    "weekday": "五",
+    "type": "Lunch",
+    "dishes": [
+      "滷雞塊",
+      "炸春卷",
+      "黃金南瓜",
+      "客家小炒",
+      "炒青菜",
+      "筍片湯"
+    ],
+    "nutrition": {
+      "calories": 822.5,
+      "protein": 28.2,
+      "fat": 26.5,
+      "carbs": 117.8
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/27",
+    "date_iso": "2026-10-27",
+    "weekday": "二",
+    "type": "Lunch",
+    "dishes": [
+      "黑胡椒豬柳",
+      "杏鮑菇",
+      "紅燒凍豆腐",
+      "絲瓜麵線",
+      "炒青菜",
+      "檸檬愛玉"
+    ],
+    "nutrition": {
+      "calories": 802.0,
+      "protein": 27.1,
+      "fat": 24.6,
+      "carbs": 115.5
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/28",
+    "date_iso": "2026-10-28",
+    "weekday": "三",
+    "type": "Lunch",
+    "dishes": [
+      "米血滷雞",
+      "螞蟻上樹",
+      "糯米捲",
+      "玉米炒蛋",
+      "炒青菜",
+      "翡翠濃湯"
+    ],
+    "nutrition": {
+      "calories": 823.6,
+      "protein": 28.9,
+      "fat": 26.0,
+      "carbs": 118.5
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/29",
+    "date_iso": "2026-10-29",
+    "weekday": "四",
+    "type": "Lunch",
+    "dishes": [
+      "叉燒里肌",
+      "豆輪肉末",
+      "紅蘿蔔炒珍菇",
+      "紅燒金瓜",
+      "炒青菜",
+      "玉米穗湯"
+    ],
+    "nutrition": {
+      "calories": 793.0,
+      "protein": 27.0,
+      "fat": 25.0,
+      "carbs": 115.0
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  },
+  {
+    "date": "115/10/30",
+    "date_iso": "2026-10-30",
+    "weekday": "五",
+    "type": "Lunch",
+    "dishes": [
+      "咖哩豬",
+      "水晶餃",
+      "五香豆干",
+      "炒三絲",
+      "炒青菜",
+      "蘿蔔湯"
+    ],
+    "nutrition": {
+      "calories": 806.3,
+      "protein": 27.1,
+      "fat": 25.5,
+      "carbs": 117.1
+    },
+    "simulated": false,
+    "note": "嘉華核定菜單",
+    "month": "115/10"
+  }
+]

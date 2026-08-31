@@ -1,4 +1,5 @@
 import {
+  DeleteObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -41,6 +42,51 @@ export async function putR2Object(params: {
       ContentType: params.contentType,
     }),
   );
+}
+
+export async function deleteR2Object(key: string): Promise<void> {
+  const client = getR2Client();
+  if (!client) throw new Error("R2 憑證未設定");
+  const safe = key.replace(/^\/+/, "").slice(0, 512);
+  if (!safe || safe.includes("..")) {
+    throw new Error("無效的物件路徑");
+  }
+  await client.send(
+    new DeleteObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME,
+      Key: safe,
+    }),
+  );
+}
+
+/** 從公開網址還原 R2 object key；非本站 URL 回傳 null */
+export function r2KeyFromPublicUrl(photoUrl: string): string | null {
+  const raw = photoUrl.trim();
+  if (!raw || raw.startsWith("data:")) return null;
+
+  const base = process.env.NEXT_PUBLIC_CF_R2_PUBLIC_URL?.replace(/\/$/, "");
+  if (base && raw.startsWith(`${base}/`)) {
+    try {
+      return decodeURIComponent(raw.slice(base.length + 1).split("?")[0]);
+    } catch {
+      return raw.slice(base.length + 1).split("?")[0];
+    }
+  }
+
+  try {
+    const u = new URL(raw);
+    const path = u.pathname.replace(/^\/+/, "");
+    if (
+      path.startsWith("inspections/") ||
+      path.startsWith("fix-reports/") ||
+      path.startsWith("lunch/")
+    ) {
+      return decodeURIComponent(path);
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
 }
 
 export type R2BucketUsage = {

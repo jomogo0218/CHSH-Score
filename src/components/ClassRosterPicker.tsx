@@ -1,28 +1,17 @@
-import Link from "next/link";
-import { CLASS_ROSTER, GRADE_LABELS, GRADE_ORDER } from "@/lib/constants";
+"use client";
 
-function chipLabel(className: string, grade: number): string {
-  if (grade <= 3) {
-    const m = /(\d+)班$/.exec(className);
-    return m ? `${m[1]}班` : className;
-  }
-  // 高一忠 → 忠
-  return className.replace(/^高[一二三]/, "");
-}
+import { CLASS_ROSTER, GRADE_LABELS, GRADE_ORDER } from "@/lib/constants";
+import { rosterChipLabel } from "@/lib/roster/labels";
 
 type Props = {
   selectedId?: string;
-  /** 連結前綴，預設巡察頁 */
-  hrefOf?: (classId: string) => string;
+  onSelect: (classId: string) => void;
 };
 
 /**
  * 全校名冊選班：國中／高中分年段，顯示導師姓名。
  */
-export function ClassRosterPicker({
-  selectedId,
-  hrefOf = (id) => `/inspect/${id}`,
-}: Props) {
+export function ClassRosterPicker({ selectedId, onSelect }: Props) {
   return (
     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
       {GRADE_ORDER.map((grade) => {
@@ -42,12 +31,13 @@ export function ClassRosterPicker({
               {classes.map((c) => {
                 const selected = c.class_id === selectedId;
                 return (
-                  <Link
+                  <button
                     key={c.class_id}
-                    href={hrefOf(c.class_id)}
+                    type="button"
                     title={`${c.class_name}｜導師 ${c.homeroom_teacher || "—"}`}
                     aria-label={`${c.class_name}，導師 ${c.homeroom_teacher || "未設定"}`}
-                    aria-current={selected ? "page" : undefined}
+                    aria-current={selected ? "true" : undefined}
+                    onClick={() => onSelect(c.class_id)}
                     className={`btn-block btn-chip flex min-h-[3.25rem] w-full flex-col items-center justify-center gap-0.5 px-1.5 py-2 text-center ${
                       selected ? "btn-primary" : ""
                     }`}
@@ -57,7 +47,7 @@ export function ClassRosterPicker({
                         selected ? "text-white" : "text-ink"
                       }`}
                     >
-                      {chipLabel(c.class_name, grade)}
+                      {rosterChipLabel(c.class_name, grade)}
                     </span>
                     <span
                       className={`font-[family-name:var(--font-noto)] text-[13px] font-semibold leading-snug tracking-normal subpixel-antialiased [text-rendering:optimizeLegibility] ${
@@ -66,7 +56,7 @@ export function ClassRosterPicker({
                     >
                       {c.homeroom_teacher || "—"}
                     </span>
-                  </Link>
+                  </button>
                 );
               })}
             </div>

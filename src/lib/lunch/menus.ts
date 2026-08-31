@@ -1,4 +1,5 @@
-import demoMenusJson from "@/data/menus_115_08_fake.json";
+import officialMenusJson from "@/data/menus_115_09_10.json";
+import { taiwanDateString } from "@/lib/time/taiwan";
 import type { LunchMealType, LunchMenuDoc } from "@/lib/types";
 
 type DemoMenu = {
@@ -8,21 +9,27 @@ type DemoMenu = {
   nutrition?: LunchMenuDoc["nutrition"];
 };
 
-const DEMO_MENUS: LunchMenuDoc[] = (demoMenusJson as DemoMenu[]).map((m, i) => ({
-  menu_id: `demo_${i}_${m.date}`,
-  date: m.date,
-  type: (m.type === "Dinner" ? "Dinner" : "Lunch") as LunchMealType,
-  dishes: m.dishes,
-  nutrition: m.nutrition,
-}));
+function toLunchDocs(rows: DemoMenu[], prefix: string): LunchMenuDoc[] {
+  return rows.map((m, i) => ({
+    menu_id: `${prefix}_${i}_${m.date}`,
+    date: m.date,
+    type: (m.type === "Dinner" ? "Dinner" : "Lunch") as LunchMealType,
+    dishes: m.dishes,
+    nutrition: m.nutrition,
+  }));
+}
 
+/** 正式內建菜單（核定 Excel）；不含八月演示假資料 */
+const BUILTIN_MENUS: LunchMenuDoc[] = toLunchDocs(
+  officialMenusJson as DemoMenu[],
+  "menu",
+);
+
+/** 以台灣日曆轉民國年月日，避免 UTC 錯日 */
 export function todayRocParts() {
-  const now = new Date();
-  return {
-    y: now.getFullYear() - 1911,
-    m: now.getMonth() + 1,
-    d: now.getDate(),
-  };
+  const iso = taiwanDateString();
+  const [gy, m, d] = iso.split("-").map(Number);
+  return { y: gy - 1911, m, d };
 }
 
 export function parseRocDate(
@@ -51,7 +58,10 @@ export function weekdayFromRoc(raw: string): string {
 }
 
 export function weekdayLabel() {
-  return ["日", "一", "二", "三", "四", "五", "六"][new Date().getDay()];
+  const iso = taiwanDateString();
+  const [y, m, d] = iso.split("-").map(Number);
+  const g = new Date(y, m - 1, d);
+  return ["日", "一", "二", "三", "四", "五", "六"][g.getDay()];
 }
 
 export function rocSortKey(raw: string): number {
@@ -69,7 +79,7 @@ export function isSameRocDay(
 
 export function mergeLunchMenus(live: LunchMenuDoc[]): LunchMenuDoc[] {
   const byDate = new Map<string, LunchMenuDoc>();
-  for (const m of DEMO_MENUS) {
+  for (const m of BUILTIN_MENUS) {
     if (m.type === "Dinner") continue;
     byDate.set(m.date, m);
   }
@@ -82,20 +92,24 @@ export function mergeLunchMenus(live: LunchMenuDoc[]): LunchMenuDoc[] {
   );
 }
 
+/**
+ * 定位今日菜單：有今日→該日；否則→即將到來的最近一天；再否則→最後一天。
+ */
 export function findTodayMenuIndex(menus: LunchMenuDoc[]): number {
+  if (menus.length === 0) return 0;
   const today = todayRocParts();
-  const idx = menus.findIndex((m) => {
+  const todayKey = today.y * 10000 + today.m * 100 + today.d;
+
+  const exact = menus.findIndex((m) => {
     const p = parseRocDate(m.date);
     return p ? isSameRocDay(p, today) : false;
   });
-  if (idx >= 0) return idx;
-  if (menus.length === 0) return 0;
-  const todayKey = today.y * 10000 + today.m * 100 + today.d;
-  let best = 0;
+  if (exact >= 0) return exact;
+
   for (let i = 0; i < menus.length; i++) {
-    if (rocSortKey(menus[i].date) <= todayKey) best = i;
+    if (rocSortKey(menus[i].date) >= todayKey) return i;
   }
-  return best;
+  return menus.length - 1;
 }
 
 export function parseDishesText(raw: string): string[] {

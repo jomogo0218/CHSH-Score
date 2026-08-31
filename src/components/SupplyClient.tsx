@@ -27,7 +27,6 @@ import {
   readStaffNotifyEnabled,
   setStaffNotifyEnabled,
 } from "@/lib/notify/staff-alert";
-import { telegramStaffBindHref } from "@/lib/notify/telegram-links";
 import {
   SUPPLY_ITEMS,
   SUPPLY_STATUS_LABELS,
@@ -35,7 +34,6 @@ import {
 } from "@/lib/supply/catalog";
 import type { SupplyRequestDoc, SupplyStatus } from "@/lib/types";
 import { PageHero } from "@/components/PageHero";
-import { RememberClassPanel } from "@/components/RememberClassPanel";
 
 function mergeRows(remote: SupplyRequestDoc[], local: SupplyRequestDoc[]) {
   const map = new Map<string, SupplyRequestDoc>();
@@ -45,7 +43,7 @@ function mergeRows(remote: SupplyRequestDoc[], local: SupplyRequestDoc[]) {
 
 export function SupplyClient() {
   const { classId: pinnedClassId } = usePinnedClass();
-  const [classId, setClassId] = useState(pinnedClassId ?? CLASS_ROSTER[0]?.class_id ?? "");
+  const pinned = CLASS_ROSTER.find((c) => c.class_id === pinnedClassId);
   const [itemIds, setItemIds] = useState<string[]>([SUPPLY_ITEMS[0].id]);
   const [quantity, setQuantity] = useState(1);
   const [applicantName, setApplicantName] = useState("導師");
@@ -55,10 +53,6 @@ export function SupplyClient() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [staffNotify, setStaffNotify] = useState(false);
   const [rows, setRows] = useState<SupplyRequestDoc[]>(() => getLocalSupplyRequests());
-
-  useEffect(() => {
-    if (pinnedClassId) setClassId(pinnedClassId);
-  }, [pinnedClassId]);
 
   useEffect(() => {
     setStaffNotify(readStaffNotifyEnabled());
@@ -96,8 +90,8 @@ export function SupplyClient() {
   }, []);
 
   const mine = useMemo(
-    () => rows.filter((row) => sameClass(row.class_id, classId || pinnedClassId)),
-    [rows, classId, pinnedClassId],
+    () => rows.filter((row) => sameClass(row.class_id, pinnedClassId)),
+    [rows, pinnedClassId],
   );
   const pending = rows.filter((row) => row.status === "pending");
 
@@ -108,9 +102,9 @@ export function SupplyClient() {
   }
 
   async function onSubmit() {
-    const resolved = resolveClassId(classId) ?? classId;
-    if (!resolved) {
-      setMessage("請先選擇班級");
+    const resolved = pinnedClassId ? resolveClassId(pinnedClassId) ?? pinnedClassId : null;
+    if (!resolved || !CLASS_ROSTER.some((c) => c.class_id === resolved)) {
+      setMessage("請先按右上角「選班」記住本班。");
       return;
     }
     if (itemIds.length === 0) {
@@ -122,6 +116,7 @@ export function SupplyClient() {
     setMessage("正在送出申請…");
     try {
       const saved: SupplyRequestDoc[] = [];
+      let notifyFail = 0;
       for (const itemId of itemIds) {
         const item = supplyItemById(itemId);
         if (!item) continue;
@@ -152,21 +147,28 @@ export function SupplyClient() {
         saved.push(row);
         emitSupplyUpdate(row);
         rememberClassFromReport({ classId: resolved });
-        void fetch("/api/notify-staff", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            classId: resolved,
-            itemId: item.id,
-            itemLabel: item.label,
-            quantity,
-            applicantName: name,
-          }),
-        }).catch(() => undefined);
+        try {
+          const res = await fetch("/api/notify-staff", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              classId: resolved,
+              itemId: item.id,
+              itemLabel: item.label,
+              quantity,
+              applicantName: name,
+            }),
+          });
+          if (!res.ok) notifyFail += 1;
+        } catch {
+          notifyFail += 1;
+        }
       }
       setRows((prev) => mergeRows(saved, prev));
       setMessage(
-        `已送出 ${saved.length} 筆申請。組長處理後請至學務處領取。`,
+        notifyFail
+          ? `已送出 ${saved.length} 筆申請（通知組長失敗 ${notifyFail} 筆，申請仍已保存）。請至學務處領取。`
+          : `已送出 ${saved.length} 筆申請。組長處理後請至學務處領取。`,
       );
       setNote("");
     } catch (err) {
@@ -205,45 +207,6 @@ export function SupplyClient() {
     setStaffNotify(ok);
   }
 
-  async function testTelegram() {
-    setBusy(true);
-    setMessage("正在測試 Telegram…");
-    try {
-      const headers: HeadersInit = { "Content-Type": "application/json" };
-      const user = getFirebaseAuth()?.currentUser;
-      if (user) {
-        headers.Authorization = `Bearer ${await user.getIdToken()}`;
-      }
-      const res = await fetch("/api/notify-staff", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ test: true }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        telegram?: { ok?: boolean; skipped?: boolean; error?: string };
-      };
-      if (!res.ok) {
-        setMessage(data.error || "測試失敗，請先登入組長");
-        return;
-      }
-      if (data.telegram?.error) {
-        setMessage(data.telegram.error);
-        return;
-      }
-      if (data.telegram?.skipped) {
-        setMessage("尚未設定 Telegram 金鑰。");
-        return;
-      }
-      setMessage("已發測試訊息到 Telegram，請到 @terry_stock_bot 查看。");
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "測試失敗");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function testInspectReminder() {
     setBusy(true);
     setMessage("正在送巡察提醒…");
@@ -271,7 +234,7 @@ export function SupplyClient() {
         setMessage(data.telegram.error);
         return;
       }
-      setMessage("已送巡察提醒到 Telegram。");
+      setMessage("已送巡察提醒。");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "提醒失敗");
     } finally {
@@ -306,7 +269,7 @@ export function SupplyClient() {
         setMessage(data.telegram.error);
         return;
       }
-      setMessage("已送每日早報到 Telegram。");
+      setMessage("已送每日早報。");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "早報失敗");
     } finally {
@@ -317,7 +280,6 @@ export function SupplyClient() {
   return (
     <div className="space-y-3 sm:space-y-4">
       <PageHero src="/themes/atelier/supply.jpg" label="學務處領用" />
-      {!pinnedClassId ? <RememberClassPanel compact /> : null}
       <header className="animate-rise space-y-1">
         <h1 className="font-[family-name:var(--font-display)] text-xl font-bold text-mint sm:text-2xl">
           學務處領用申請
@@ -331,20 +293,16 @@ export function SupplyClient() {
         <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-mint">
           申請用品
         </h2>
-        <label className="block space-y-1 text-sm">
-          <span>班級</span>
-          <select
-            value={classId}
-            onChange={(e) => setClassId(e.target.value)}
-            className="w-full rounded-lg border border-line bg-paper px-3 py-2"
-          >
-            {CLASS_ROSTER.map((c) => (
-              <option key={c.class_id} value={c.class_id}>
-                {c.class_name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="rounded-lg bg-paper/80 px-3 py-2 text-sm ring-1 ring-line">
+          {pinned ? (
+            <p>
+              申請班級：<span className="font-semibold text-ink">{pinned.class_name}</span>
+              <span className="ml-1 text-xs text-muted">（右上角可換班）</span>
+            </p>
+          ) : (
+            <p className="text-muted">請先按右上角「選班」記住本班。</p>
+          )}
+        </div>
         <div className="space-y-1.5">
           <p className="text-sm">用品（可複選）</p>
           {SUPPLY_ITEMS.map((item) => (
@@ -418,14 +376,6 @@ export function SupplyClient() {
             <button
               type="button"
               disabled={busy}
-              onClick={() => void testTelegram()}
-              className="btn-block px-3 py-2 text-sm"
-            >
-              測試 Telegram
-            </button>
-            <button
-              type="button"
-              disabled={busy}
               onClick={() => void testDigest()}
               className="btn-block px-3 py-2 text-sm"
             >
@@ -439,18 +389,7 @@ export function SupplyClient() {
             >
               測試巡察提醒
             </button>
-            <a
-              href={telegramStaffBindHref()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-block px-3 py-2 text-sm"
-            >
-              綁定組長 Telegram
-            </a>
           </div>
-          <p className="text-xs text-muted">
-            先按「綁定組長 Telegram」再按「測試」。導師不必綁定，用網頁看「環境」即可。
-          </p>
           {rows.length === 0 ? (
             <p className="text-sm text-muted">尚無申請。</p>
           ) : (
@@ -544,16 +483,6 @@ export function SupplyClient() {
         </section>
       )}
 
-      <section className="panel p-3 text-xs leading-relaxed text-muted sm:p-4">
-        <p className="font-semibold text-ink">即時通知可以接到哪裡？</p>
-        <ul className="mt-1 list-disc space-y-1 pl-4">
-          <li>
-            Telegram（@terry_stock_bot）：只有組長要綁定。會收到領用、打掃回報、巡察缺失、每天 07:30／12:30 巡察提醒、早上 8 點早報。導師用網頁即可。
-          </li>
-          <li>網頁／PWA：組長開啟「領用通知」後，網頁開著也會跳出。</li>
-          <li>LINE 官方帳號仍可另接；簡訊／iMessage 無法免費直連。</li>
-        </ul>
-      </section>
     </div>
   );
 }

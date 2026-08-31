@@ -1,6 +1,8 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -281,6 +283,38 @@ export async function publishInspection(
   let coverPhotoUrl = input.coverPhotoUrl;
   let createdAt = new Date().toISOString();
 
+  /** 同日已記過缺失的項目（每項每天最多 1 次） */
+  let scoreByCat = new Map<string, number>();
+  if (mode === "append" && existing) {
+    const existingItems = await getDocs(
+      query(
+        collection(db, "inspection_items"),
+        where("inspection_id", "==", inspectionId),
+      ),
+    );
+    for (const d of existingItems.docs) {
+      const data = d.data() as {
+        category?: string;
+        score_deduction?: number;
+      };
+      if (!data.category) continue;
+      const next = data.score_deduction ?? 0;
+      const prev = scoreByCat.get(data.category);
+      if (prev === undefined) {
+        scoreByCat.set(data.category, next);
+      } else if (next < 0 || (next !== 0 && prev >= 0)) {
+        scoreByCat.set(data.category, next);
+      }
+    }
+  }
+
+  const categoryAlreadyDeficient = (category: string) =>
+    (scoreByCat.get(category) ?? 0) < 0;
+
+  const scoresToApply = newScores.filter(
+    (s) => !categoryAlreadyDeficient(s.category),
+  );
+
   if (mode === "append" && existing) {
     createdAt = existing.created_at;
     coverPhotoUrl = input.coverPhotoUrl || existing.cover_photo_url;
@@ -294,47 +328,33 @@ export async function publishInspection(
       summaryBlog = input.summaryBlog || existing.summary_blog;
     }
 
-    if (newScores.length > 0) {
-      const existingItems = await getDocs(
-        query(
-          collection(db, "inspection_items"),
-          where("inspection_id", "==", inspectionId),
-        ),
-      );
-      const scoreByCat = new Map<string, number>();
-      for (const d of existingItems.docs) {
-        const data = d.data() as {
-          category?: string;
-          score_deduction?: number;
-        };
-        if (!data.category) continue;
-        const next = data.score_deduction ?? 0;
-        const prev = scoreByCat.get(data.category);
-        // 同項目多張時分數通常在第一筆；保留非 0 分
-        if (prev === undefined) {
-          scoreByCat.set(data.category, next);
-        } else if (next !== 0) {
-          scoreByCat.set(data.category, next);
-        }
-      }
-      for (const s of newScores) {
-        scoreByCat.set(s.category, s.score);
-      }
-      const merged = [...scoreByCat.values()];
-      totalScore = computeInspectionTotal(merged);
-      deficiencyCount = countDeficiencies(merged);
-      const hasPenalty = merged.some((s) => s < 0);
-      status = hasPenalty
-        ? "pending_fix"
-        : existing.status === "fixed"
+    for (const s of scoresToApply) {
+      scoreByCat.set(s.category, s.score);
+    }
+    const merged = [...scoreByCat.values()];
+    totalScore = computeInspectionTotal(merged);
+    deficiencyCount = countDeficiencies(merged);
+    const hasPenalty = merged.some((s) => s < 0);
+    const hasNewPenalty = scoresToApply.some((s) => s.score < 0);
+    if (hasNewPenalty) {
+      status = "pending_fix";
+    } else if (hasPenalty) {
+      status =
+        existing.status === "fixed"
           ? "fixed"
-          : "pass";
+          : existing.status === "pending_fix"
+            ? "pending_fix"
+            : "pass";
     } else {
       totalScore = existing.total_score;
-      deficiencyCount = existing.deficiency_count ?? deficiencyCountOf(existing);
+      deficiencyCount =
+        existing.deficiency_count ?? deficiencyCountOf(existing);
       status = existing.status;
     }
   } else {
+    scoreByCat = new Map(
+      newScores.map((s) => [s.category, s.score] as const),
+    );
     const scoresForTotal = newScores.map((s) => s.score);
     totalScore = computeInspectionTotal(scoresForTotal);
     deficiencyCount = countDeficiencies(scoresForTotal);
@@ -376,11 +396,16 @@ export async function publishInspection(
     const scored = cat.scored === true;
     if (!scored && urls.length === 0 && !cat.note) continue;
 
+    const applyPenalty =
+      scored &&
+      cat.score_deduction < 0 &&
+      !categoryAlreadyDeficient(cat.category);
+
     if (urls.length === 0) {
       await addDoc(collection(db, "inspection_items"), {
         inspection_id: inspectionId,
         category: cat.category,
-        score_deduction: scored ? cat.score_deduction : 0,
+        score_deduction: applyPenalty ? cat.score_deduction : 0,
         note: cat.note,
         photo_url: "",
         photo_timestamp: stamp,
@@ -393,7 +418,7 @@ export async function publishInspection(
       await addDoc(collection(db, "inspection_items"), {
         inspection_id: inspectionId,
         category: cat.category,
-        score_deduction: i === 0 && scored ? cat.score_deduction : 0,
+        score_deduction: i === 0 && applyPenalty ? cat.score_deduction : 0,
         note: multi
           ? `${cat.note || cat.category}（${i + 1}/${urls.length}）`
           : cat.note,
@@ -466,6 +491,161 @@ export async function markInspectionFixed(
   await updateDoc(doc(db, "inspections", inspectionId), {
     status: "fixed" satisfies InspectionStatus,
   });
+  invalidateCache(`class:${classId}`);
+  invalidateCache("hall:");
+  invalidateCache("board:");
+}
+
+/** 依剩餘細項重算巡察分數／缺失／封面 */
+async function refreshInspectionAfterPhotoChange(
+  inspectionId: string,
+  classId: string,
+): Promise<InspectionDoc | null> {
+  const db = requireDb();
+  const inspRef = doc(db, "inspections", inspectionId);
+  const inspSnap = await getDoc(inspRef);
+  if (!inspSnap.exists()) return null;
+
+  const existing = {
+    inspection_id: inspSnap.id,
+    ...inspSnap.data(),
+  } as InspectionDoc;
+
+  const items = await fetchInspectionItems(inspectionId);
+  const scoreByCat = new Map<string, number>();
+  for (const item of items) {
+    if (!item.category) continue;
+    const next = item.score_deduction ?? 0;
+    const prev = scoreByCat.get(item.category);
+    if (prev === undefined) scoreByCat.set(item.category, next);
+    else if (next !== 0) scoreByCat.set(item.category, next);
+  }
+  const scores = [...scoreByCat.values()];
+  const totalScore =
+    scores.length > 0 ? computeInspectionTotal(scores) : existing.total_score;
+  const deficiencyCount =
+    scores.length > 0 ? countDeficiencies(scores) : existing.deficiency_count ?? 0;
+  const hasPenalty = scores.some((s) => s < 0);
+  let status: InspectionStatus = existing.status;
+  if (existing.status !== "fixed") {
+    status = hasPenalty ? "pending_fix" : "pass";
+  }
+
+  const coverStillValid = items.some(
+    (i) => i.photo_url && i.photo_url === existing.cover_photo_url,
+  );
+  const nextCover =
+    coverStillValid && existing.cover_photo_url
+      ? existing.cover_photo_url
+      : items.find((i) => i.photo_url)?.photo_url || deleteField();
+
+  await updateDoc(inspRef, {
+    total_score: totalScore,
+    deficiency_count: deficiencyCount,
+    status,
+    cover_photo_url: nextCover,
+  });
+
+  invalidateCache(`class:${classId}`);
+  invalidateCache("hall:");
+  invalidateCache("board:");
+
+  const coverUrl =
+    typeof nextCover === "string"
+      ? nextCover
+      : items.find((i) => i.photo_url)?.photo_url;
+
+  return {
+    ...existing,
+    total_score: totalScore,
+    deficiency_count: deficiencyCount,
+    status,
+    cover_photo_url: coverUrl,
+  };
+}
+
+/** 組長刪除一張巡察細項照片（含資料庫紀錄） */
+export async function deleteInspectionItemPhoto(
+  itemId: string,
+  inspectionId: string,
+  classId: string,
+): Promise<InspectionDoc | null> {
+  if (!isFirebaseConfigured()) throw new Error("Firebase 尚未設定");
+  if (!itemId || itemId === "cover") {
+    throw new Error("無效的照片項目");
+  }
+  const db = requireDb();
+  await deleteDoc(doc(db, "inspection_items", itemId));
+  return refreshInspectionAfterPhotoChange(inspectionId, classId);
+}
+
+/** 組長一次刪除多張巡察細項（最後只重算一次） */
+export async function deleteInspectionItemPhotosBatch(
+  itemIds: string[],
+  inspectionId: string,
+  classId: string,
+): Promise<InspectionDoc | null> {
+  if (!isFirebaseConfigured()) throw new Error("Firebase 尚未設定");
+  const ids = [...new Set(itemIds.filter((id) => id && id !== "cover"))];
+  if (ids.length === 0) {
+    return refreshInspectionAfterPhotoChange(inspectionId, classId);
+  }
+  const db = requireDb();
+  const batch = writeBatch(db);
+  for (const id of ids) {
+    batch.delete(doc(db, "inspection_items", id));
+  }
+  await batch.commit();
+  return refreshInspectionAfterPhotoChange(inspectionId, classId);
+}
+
+/** 組長清除巡察封面（無細項時） */
+export async function clearInspectionCoverPhoto(
+  inspectionId: string,
+  classId: string,
+): Promise<InspectionDoc | null> {
+  if (!isFirebaseConfigured()) throw new Error("Firebase 尚未設定");
+  const db = requireDb();
+  await updateDoc(doc(db, "inspections", inspectionId), {
+    cover_photo_url: deleteField(),
+  });
+  invalidateCache(`class:${classId}`);
+  invalidateCache("hall:");
+  invalidateCache("board:");
+  const snap = await getDoc(doc(db, "inspections", inspectionId));
+  if (!snap.exists()) return null;
+  const data = snap.data() as Omit<InspectionDoc, "inspection_id">;
+  return {
+    inspection_id: snap.id,
+    ...data,
+    cover_photo_url: undefined,
+  };
+}
+
+/** 組長刪除改善回報留言（含佐證照網址欄位） */
+export async function deleteCommentDoc(commentId: string): Promise<void> {
+  if (!isFirebaseConfigured()) throw new Error("Firebase 尚未設定");
+  await deleteDoc(doc(requireDb(), "comments", commentId));
+}
+
+/** 組長刪除整筆巡察（含細項、留言；R2 照片請先由前端刪除） */
+export async function deleteInspectionRecord(
+  inspectionId: string,
+  classId: string,
+): Promise<void> {
+  if (!isFirebaseConfigured()) throw new Error("Firebase 尚未設定");
+  const db = requireDb();
+  const items = await fetchInspectionItems(inspectionId);
+  const comments = await fetchComments(inspectionId);
+  const batch = writeBatch(db);
+  for (const item of items) {
+    batch.delete(doc(db, "inspection_items", item.item_id));
+  }
+  for (const c of comments) {
+    batch.delete(doc(db, "comments", c.comment_id));
+  }
+  batch.delete(doc(db, "inspections", inspectionId));
+  await batch.commit();
   invalidateCache(`class:${classId}`);
   invalidateCache("hall:");
   invalidateCache("board:");

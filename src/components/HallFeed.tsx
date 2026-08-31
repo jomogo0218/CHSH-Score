@@ -31,7 +31,7 @@ export function HallFeed({
   highlightClassId?: string | null;
 }) {
   const openItems = [...items]
-    .filter((i) => i.status !== "fixed")
+    .filter((i) => i.status === "pending_fix")
     .sort((a, b) => {
       const am = mineClass(a.class_id, highlightClassId) ? 0 : 1;
       const bm = mineClass(b.class_id, highlightClassId) ? 0 : 1;
@@ -124,13 +124,15 @@ export function RankBoard({
   highlightClassId?: string | null;
 }) {
   if (rows.length === 0) return null;
+  const visible = rows.filter((r) => r.count > 0);
+  if (visible.length === 0) return null;
   const ordered = highlightClassId
-    ? [...rows].sort((a, b) => {
+    ? [...visible].sort((a, b) => {
         const am = mineClass(a.classId, highlightClassId) ? 0 : 1;
         const bm = mineClass(b.classId, highlightClassId) ? 0 : 1;
         return am - bm;
       })
-    : rows;
+    : visible;
 
   return (
     <div>

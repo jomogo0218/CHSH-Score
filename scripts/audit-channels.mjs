@@ -190,7 +190,7 @@ if (!env.NEXT_PUBLIC_FIREBASE_API_KEY || !env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) {
   try {
     const payload = {
       class_id: "j101",
-      item_id: "toilet_cleaner",
+      item_id: "cleaner",
       item_label: "刷洗廁所清潔劑",
       quantity: 1,
       note: `通道往返測試 ${stamp}`,

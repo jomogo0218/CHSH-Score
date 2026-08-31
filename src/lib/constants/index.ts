@@ -2,10 +2,10 @@ import type { InspectionStatus, UserRole } from "@/lib/types";
 
 export const SITE_NAME = "嘉華體衛組環境評分";
 export const SITE_SHORT_NAME = "環境評分";
-export const SITE_TAGLINE = "巡察佐證 · 改善回報 · 評分輔助";
-export const TEACHER_ZONE_LABEL = "環境";
+export const SITE_TAGLINE = "巡察佐證 · 改善回報 · 缺失統計";
+export const TEACHER_ZONE_LABEL = "大廳";
 export const TEACHER_ZONE_TAGLINE =
-  "看自己班有沒有缺失（紅框呼吸燈）。可記住本班，點進去即可拍照回報改善。";
+  "看本班有沒有缺失（紅框提醒）。先選班記住，即可拍照回報改善。";
 export const SITE_ORIGIN = "https://chsh-score.vercel.app";
 
 /** 站內午餐佈告 */
@@ -59,6 +59,7 @@ function seniorClasses(
 
 /**
  * 嘉華班級名冊（含導師）
+ * 來源：115-1全校名條1150824_校內.xlsx
  * 國一 1～5、國二 1～6、國三 1～5；高一～高三：忠孝仁愛信
  * grade：1=國一 … 3=國三，4=高一 … 6=高三
  */
@@ -70,15 +71,15 @@ export const CLASS_ROSTER: ReadonlyArray<RosterEntry> = [
     "鄧靜蓓",
     "許儷瓊",
     "劉芳貞",
-    "王珊美",
+    "王珊𤧞",
   ]),
   ...juniorClasses(3, "國三", ["何月娥", "劉娜均", "王倫筑", "余姿瑩", "李映柔"]),
   ...seniorClasses(4, "高一", {
-    zhong: "蔡孟儒",
+    zhong: "陳慧月",
     xiao: "張淑枝",
     ren: "周佩蓉",
     ai: "張振宇",
-    xin: "黃崧浩",
+    xin: "林銳",
   }),
   ...seniorClasses(5, "高二", {
     zhong: "張君楷",
@@ -135,7 +136,7 @@ export const STATUS_LABELS: Record<InspectionStatus, string> = {
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: "衛生組長",
-  inspector: "評分員",
+  inspector: "巡察員",
   class_health_officer: "衛生股長",
   teacher: "導師",
 };

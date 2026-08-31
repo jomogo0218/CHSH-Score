@@ -1,12 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useIsAdmin } from "@/lib/auth/use-is-admin";
 import { invalidateCache } from "@/lib/cache/ttl";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
-import { markInspectionFixed } from "@/lib/firebase/firestore";
+import {
+  clearInspectionCoverPhoto,
+  deleteInspectionItemPhoto,
+  deleteInspectionItemPhotosBatch,
+  markInspectionFixed,
+} from "@/lib/firebase/firestore";
 import { broadcastInspection } from "@/lib/mqtt/broadcast";
 import { markLocalInspectionFixed } from "@/lib/local/store";
+import {
+  deleteR2PhotoByUrl,
+  deleteR2PhotosByUrls,
+} from "@/lib/r2/admin-delete";
 import { isFixOverdue } from "@/lib/time/taiwan";
 import type { InspectionDoc, InspectionItemDoc } from "@/lib/types";
 
@@ -23,11 +33,21 @@ function ImprovedStamp() {
   );
 }
 
+function selKey(inspectionId: string, itemId: string) {
+  return `${inspectionId}::${itemId}`;
+}
+
+type PhotoRow = Pick<
+  InspectionItemDoc,
+  "item_id" | "photo_url" | "category" | "note" | "score_deduction"
+>;
+
 export function AlbumGrid({
   inspections,
   itemsByInspection,
   classId,
   onInspectionUpdated,
+  onItemRemoved,
   /** teacher：只看缺失照；staff：可確認已改善 */
   mode = "teacher",
 }: {
@@ -35,10 +55,67 @@ export function AlbumGrid({
   itemsByInspection: Record<string, InspectionItemDoc[]>;
   classId: string;
   onInspectionUpdated?: (inspection: InspectionDoc) => void;
+  onItemRemoved?: (inspectionId: string, itemId: string) => void;
   mode?: "teacher" | "staff";
 }) {
+  const { isAdmin } = useIsAdmin();
+  const staff = mode === "staff" || isAdmin;
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [message, setMessage] = useState<string | null>(null);
+
+  const photosByInsp = useMemo(() => {
+    const map = new Map<string, PhotoRow[]>();
+    for (const insp of inspections) {
+      const items = itemsByInspection[insp.inspection_id] ?? [];
+      const photos: PhotoRow[] =
+        items.length > 0
+          ? items
+          : [
+              {
+                item_id: "cover",
+                photo_url: insp.cover_photo_url ?? "",
+                category: "封面",
+                note: insp.summary_blog,
+                score_deduction: 0,
+              },
+            ];
+      map.set(
+        insp.inspection_id,
+        photos.filter((p) => Boolean(p.photo_url)),
+      );
+    }
+    return map;
+  }, [inspections, itemsByInspection]);
+
+  function toggleSelect(inspectionId: string, itemId: string) {
+    const key = selKey(inspectionId, itemId);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function selectAllForDay(insp: InspectionDoc) {
+    const photos = photosByInsp.get(insp.inspection_id) ?? [];
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const p of photos) next.add(selKey(insp.inspection_id, p.item_id));
+      return next;
+    });
+  }
+
+  function clearDaySelection(insp: InspectionDoc) {
+    const photos = photosByInsp.get(insp.inspection_id) ?? [];
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const p of photos) next.delete(selKey(insp.inspection_id, p.item_id));
+      return next;
+    });
+  }
 
   async function onConfirmImproved(insp: InspectionDoc) {
     if (insp.status === "fixed") return;
@@ -78,39 +155,167 @@ export function AlbumGrid({
     }
   }
 
+  async function deletePhotosForInspection(
+    insp: InspectionDoc,
+    targets: PhotoRow[],
+  ) {
+    const urls = targets.map((t) => t.photo_url).filter(Boolean);
+    await deleteR2PhotosByUrls(urls);
+
+    const coverOnly = targets.filter((t) => t.item_id === "cover");
+    const itemIds = targets
+      .filter((t) => t.item_id !== "cover")
+      .map((t) => t.item_id);
+
+    let updated: InspectionDoc | null = null;
+    if (itemIds.length > 0) {
+      updated = await deleteInspectionItemPhotosBatch(
+        itemIds,
+        insp.inspection_id,
+        classId,
+      );
+    }
+    if (coverOnly.length > 0) {
+      updated = await clearInspectionCoverPhoto(insp.inspection_id, classId);
+    }
+
+    for (const t of targets) {
+      onItemRemoved?.(insp.inspection_id, t.item_id);
+    }
+    if (updated) {
+      onInspectionUpdated?.(updated);
+      await broadcastInspection(updated);
+    }
+
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const t of targets) {
+        next.delete(selKey(insp.inspection_id, t.item_id));
+      }
+      return next;
+    });
+  }
+
+  async function onDeleteSelected(insp: InspectionDoc) {
+    if (!isAdmin) return;
+    const photos = photosByInsp.get(insp.inspection_id) ?? [];
+    const targets = photos.filter((p) =>
+      selected.has(selKey(insp.inspection_id, p.item_id)),
+    );
+    if (targets.length === 0) {
+      setMessage("請先勾選要刪除的照片");
+      return;
+    }
+    const ok = window.confirm(
+      `確定刪除「${insp.date}」已勾選的 ${targets.length} 張照片？\n雲端檔案與紀錄都會移除，無法復原。`,
+    );
+    if (!ok) return;
+
+    setDeleting(true);
+    setMessage(null);
+    try {
+      await deletePhotosForInspection(insp, targets);
+      setMessage(`已刪除 ${targets.length} 張照片。`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "刪除失敗");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function onDeleteAllDay(insp: InspectionDoc) {
+    if (!isAdmin) return;
+    const photos = photosByInsp.get(insp.inspection_id) ?? [];
+    if (photos.length === 0) return;
+    const ok = window.confirm(
+      `確定清除「${insp.date}」全部 ${photos.length} 張照片？\n雲端檔案與紀錄都會移除，無法復原。`,
+    );
+    if (!ok) return;
+
+    setDeleting(true);
+    setMessage(null);
+    try {
+      await deletePhotosForInspection(insp, photos);
+      setMessage(`已清除 ${insp.date} 全部 ${photos.length} 張照片。`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "刪除失敗");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function onDeleteOne(insp: InspectionDoc, item: PhotoRow) {
+    if (!isAdmin || !item.photo_url) return;
+    const ok = window.confirm(
+      `確定刪除「${insp.date}」這張照片？\n分類：${item.category || "—"}\n雲端檔案與紀錄都會移除，無法復原。`,
+    );
+    if (!ok) return;
+
+    setDeleting(true);
+    setMessage(null);
+    try {
+      await deleteR2PhotoByUrl(item.photo_url);
+      let updated: InspectionDoc | null = null;
+      if (item.item_id === "cover") {
+        updated = await clearInspectionCoverPhoto(insp.inspection_id, classId);
+      } else {
+        updated = await deleteInspectionItemPhoto(
+          item.item_id,
+          insp.inspection_id,
+          classId,
+        );
+      }
+      onItemRemoved?.(insp.inspection_id, item.item_id);
+      if (updated) {
+        onInspectionUpdated?.(updated);
+        await broadcastInspection(updated);
+      }
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(selKey(insp.inspection_id, item.item_id));
+        return next;
+      });
+      setMessage("已刪除照片。");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "刪除失敗");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   if (inspections.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-line bg-paper/60 px-4 py-8 text-center text-sm text-muted">
-        目前沒有待改善事項。
+        目前沒有巡察照片。
       </p>
     );
   }
 
   return (
     <div className="space-y-4">
-      {mode === "staff" ? (
+      {staff ? (
         <p className="rounded-lg border border-mint/30 bg-leaf/15 px-3 py-2 text-xs text-ink sm:text-sm">
           確認導師已改善後，請按
           <strong className="text-mint">「確認已改善成功」</strong>
           ，照片會蓋章並存入歷史。
+          {isAdmin ? (
+            <>
+              {" "}
+              組長可<strong className="text-coral">勾選多張</strong>
+              後一次刪除，或「清除此日全部」。
+            </>
+          ) : null}
         </p>
       ) : null}
       {message ? <p className="text-sm text-mint">{message}</p> : null}
       {inspections.map((insp) => {
-        const items = itemsByInspection[insp.inspection_id] ?? [];
-        const photos =
-          items.length > 0
-            ? items
-            : [
-                {
-                  item_id: "cover",
-                  photo_url: insp.cover_photo_url ?? "",
-                  category: "封面",
-                  note: insp.summary_blog,
-                  score_deduction: 0,
-                },
-              ];
+        const photos = photosByInsp.get(insp.inspection_id) ?? [];
         const improved = insp.status === "fixed";
+        const daySelected = photos.filter((p) =>
+          selected.has(selKey(insp.inspection_id, p.item_id)),
+        ).length;
+        const allSelected =
+          photos.length > 0 && daySelected === photos.length;
 
         return (
           <article
@@ -134,7 +339,7 @@ export function AlbumGrid({
               </p>
             ) : null}
 
-            {mode === "staff" && !improved ? (
+            {staff && !improved ? (
               <button
                 type="button"
                 disabled={busyId === insp.inspection_id}
@@ -146,55 +351,114 @@ export function AlbumGrid({
                   : "確認已改善成功（照片蓋章）"}
               </button>
             ) : null}
-            {mode === "staff" && improved ? (
+            {staff && improved ? (
               <p className="rounded-lg bg-leaf/20 px-3 py-2 text-center text-sm font-semibold text-mint">
                 已確認改善成功 · 已存入歷史檔案
               </p>
             ) : null}
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {photos.map((item) => (
-                <figure
-                  key={item.item_id}
-                  className={`overflow-hidden rounded-lg border bg-paper/90 ${
-                    !improved && item.score_deduction < 0
-                      ? "alert-box"
-                      : "border-line"
-                  }`}
+            {isAdmin && photos.length > 0 ? (
+              <div className="rounded-lg border border-coral/40 bg-coral/5 p-2.5">
+                <p className="mb-2 text-[11px] font-semibold text-coral">
+                  組長管理（刪除無法復原）
+                </p>
+                <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() =>
+                    allSelected
+                      ? clearDaySelection(insp)
+                      : selectAllForDay(insp)
+                  }
+                  className="btn-block px-2.5 py-1.5 text-xs"
                 >
-                  <div className="relative">
-                    {item.photo_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={item.photo_url}
-                        alt={item.note}
-                        className={`aspect-[4/3] w-full object-cover ${
-                          improved ? "opacity-90" : ""
-                        }`}
-                      />
-                    ) : (
-                      <div className="flex aspect-[4/3] items-center justify-center bg-paper text-xs text-muted">
-                        無照片
-                      </div>
-                    )}
-                    {improved && item.photo_url ? <ImprovedStamp /> : null}
-                  </div>
-                  <figcaption className="space-y-0.5 p-2 text-[11px]">
-                    <p className="font-semibold text-ink">{item.category}</p>
-                    <p className="line-clamp-2 text-muted">{item.note}</p>
-                    {mode === "staff" && item.score_deduction !== 0 ? (
-                      <p
-                        className={`font-medium ${
-                          item.score_deduction > 0 ? "text-mint" : "text-coral"
-                        }`}
-                      >
-                        {item.score_deduction > 0 ? "+" : ""}
-                        {item.score_deduction} 分
-                      </p>
-                    ) : null}
-                  </figcaption>
-                </figure>
-              ))}
+                  {allSelected ? "取消全選" : "全選此日"}
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting || daySelected === 0}
+                  onClick={() => void onDeleteSelected(insp)}
+                  className="btn-block px-2.5 py-1.5 text-xs font-bold text-coral ring-1 ring-coral/40 disabled:opacity-40"
+                >
+                  {deleting
+                    ? "刪除中…"
+                    : `刪除所選${daySelected ? `（${daySelected}）` : ""}`}
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void onDeleteAllDay(insp)}
+                  className="btn-block bg-coral px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-60"
+                >
+                  清除此日全部
+                </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {photos.map((item) => {
+                const key = selKey(insp.inspection_id, item.item_id);
+                const checked = selected.has(key);
+                return (
+                  <figure
+                    key={item.item_id}
+                    className={`overflow-hidden rounded-lg border bg-paper/90 ${
+                      checked
+                        ? "border-coral ring-2 ring-coral/30"
+                        : !improved && item.score_deduction < 0
+                          ? "alert-box"
+                          : "border-line"
+                    }`}
+                  >
+                    <div className="relative">
+                      {item.photo_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.photo_url}
+                          alt={item.note}
+                          className={`aspect-[4/3] w-full object-cover ${
+                            improved ? "opacity-90" : ""
+                          }`}
+                        />
+                      ) : (
+                        <div className="flex aspect-[4/3] items-center justify-center bg-paper text-xs text-muted">
+                          無照片
+                        </div>
+                      )}
+                      {improved && item.photo_url ? <ImprovedStamp /> : null}
+                      {isAdmin && item.photo_url ? (
+                        <>
+                          <label className="absolute left-1.5 top-1.5 z-20 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-black/55 text-white">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                toggleSelect(insp.inspection_id, item.item_id)
+                              }
+                              className="h-4 w-4 accent-coral"
+                              aria-label={`選取 ${item.category}`}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() => void onDeleteOne(insp, item)}
+                            className="absolute bottom-1.5 right-1.5 z-20 rounded-lg bg-coral px-2 py-1 text-[11px] font-bold text-white shadow-md disabled:opacity-60"
+                          >
+                            刪除
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                    <figcaption className="space-y-0.5 p-2 text-[11px]">
+                      <p className="font-semibold text-ink">{item.category}</p>
+                      <p className="line-clamp-2 text-muted">{item.note}</p>
+                    </figcaption>
+                  </figure>
+                );
+              })}
             </div>
           </article>
         );

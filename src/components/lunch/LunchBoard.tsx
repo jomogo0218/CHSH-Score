@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 import { BurstCamera } from "@/components/BurstCamera";
 import { PageHero } from "@/components/PageHero";
-import { RememberClassPanel } from "@/components/RememberClassPanel";
 import { CLASS_ROSTER } from "@/lib/constants";
 import { usePinnedClass } from "@/lib/class-pin/use-pinned-class";
 import {
@@ -36,7 +35,9 @@ import { rememberClassFromReport } from "@/lib/class-pin/remember";
 import {
   findTodayMenuIndex,
   formatRocDisplay,
+  isSameRocDay,
   mergeLunchMenus,
+  parseRocDate,
   todayRocParts,
   weekdayFromRoc,
   weekdayLabel,
@@ -115,13 +116,31 @@ function notifyLunch(row: {
   ].filter(Boolean);
   pushNotify({
     type: "lunch",
-    classId: row.class_id || "j101",
+    classId: row.class_id,
     className: row.class_name,
     kind: row.kind,
     dish: row.dish || "",
     note: summaryParts.join(" · ").slice(0, 200) || "導師午餐回報",
     photoUrls: row.photo_urls || [],
   });
+}
+
+/** 表單班級：優先 classId，否則用名冊班名對應；對不到則拒絕 */
+function resolveLunchClass(
+  classIdRaw: string,
+  classNameRaw: string,
+): { classId: string; className: string } | null {
+  const cid = classIdRaw.trim();
+  const name = classNameRaw.trim();
+  if (cid) {
+    const byId = CLASS_ROSTER.find((c) => c.class_id === cid);
+    if (byId) return { classId: byId.class_id, className: byId.class_name };
+  }
+  if (name) {
+    const byName = CLASS_ROSTER.find((c) => c.class_name === name);
+    if (byName) return { classId: byName.class_id, className: byName.class_name };
+  }
+  return null;
 }
 
 export function LunchBoard() {
@@ -178,6 +197,10 @@ export function LunchBoard() {
         );
       })()
     : false;
+  const hasTodayMenu = menus.some((m) => {
+    const p = parseRocDate(m.date);
+    return p ? isSameRocDay(p, todayParts) : false;
+  });
   const viewingWeekday = menu ? weekdayFromRoc(menu.date) : weekdayLabel();
   const canPrev = dayIndex > 0;
   const canNext = dayIndex < menus.length - 1;
@@ -230,13 +253,18 @@ export function LunchBoard() {
   return (
     <div className="mx-auto max-w-2xl space-y-3 pb-28 sm:space-y-4">
       <PageHero src="/themes/atelier/lunch.jpg" label="午餐佈告" />
-      {!pinned ? <RememberClassPanel compact /> : null}
       <header className="px-1 text-center">
         <p className="text-[10px] font-bold tracking-[0.18em] text-muted sm:text-[11px]">
           體衛組 · 午餐佈告欄
         </p>
         <h1 className="mt-1 font-[family-name:var(--font-display)] text-xl font-bold tracking-tight text-ink sm:text-3xl">
-          {weekOpen ? "一周菜單" : isToday ? "今日菜單" : "菜單佈告"}
+          {weekOpen
+            ? "一周菜單"
+            : isToday
+              ? "今日菜單"
+              : hasTodayMenu
+                ? "菜單佈告"
+                : "今日尚無菜單"}
         </h1>
         <p className="mt-1 text-xs text-muted sm:text-sm">
           {weekOpen
@@ -328,6 +356,12 @@ export function LunchBoard() {
             </p>
           </div>
           <div className="p-3 sm:p-4">
+            {!hasTodayMenu && !weekOpen && menu ? (
+              <p className="mb-3 rounded-xl bg-panel px-3 py-2 text-center text-xs font-semibold text-muted ring-1 ring-line">
+                今天（{formatRocDisplay(todayParts)}）尚無核定菜單；下方為最近一筆
+                {menu.date} 供預覽。
+              </p>
+            ) : null}
             {!menu || menu.dishes.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted">
                 今日尚無菜單，請稍後再看或請組長更新。
@@ -597,20 +631,25 @@ function ClassField({
   className: string;
   classId: string;
 }) {
-  const locked = Boolean(className);
+  if (classId && className) {
+    return (
+      <div>
+        <FieldLabel>班級</FieldLabel>
+        <input
+          name="class"
+          required
+          readOnly
+          defaultValue={className}
+          className={fieldClass(true)}
+        />
+        <input type="hidden" name="classId" value={classId} />
+      </div>
+    );
+  }
   return (
-    <div>
-      <FieldLabel>班級{locked ? "（已帶入本班）" : ""}</FieldLabel>
-      <input
-        name="class"
-        required
-        readOnly={locked}
-        defaultValue={className}
-        className={fieldClass(locked)}
-        placeholder="例如：高一忠、國二3班"
-      />
-      {classId ? <input type="hidden" name="classId" value={classId} /> : null}
-    </div>
+    <p className="rounded-lg bg-paper px-3 py-2.5 text-sm text-muted ring-1 ring-line">
+      請先按右上角「選班」記住本班，再送出回報。
+    </p>
   );
 }
 
@@ -635,19 +674,29 @@ function FeedbackForm({
     e.preventDefault();
     setLoading(true);
     const formData = new FormData(e.currentTarget);
-    const name = String(formData.get("class") || className).trim();
-    const cid = String(formData.get("classId") || classId).trim();
+    const resolved = resolveLunchClass(
+      String(formData.get("classId") || classId),
+      String(formData.get("class") || className),
+    );
+    if (!resolved) {
+      alert("請先選擇正確班級");
+      setLoading(false);
+      return;
+    }
     try {
       const row = await createLunchReport({
         kind: "feedback",
-        classId: cid,
-        className: name,
+        classId: resolved.classId,
+        className: resolved.className,
         dish: dishHint,
         rating,
         comment: String(formData.get("comment") || ""),
         menuDate,
       });
-      rememberClassFromReport({ classId: cid, className: name });
+      rememberClassFromReport({
+        classId: resolved.classId,
+        className: resolved.className,
+      });
       notifyLunch(row);
       setDone(true);
     } catch {
@@ -735,21 +784,31 @@ function PortionForm({
     }
     setLoading(true);
     const formData = new FormData(e.currentTarget);
-    const name = String(formData.get("class") || className).trim();
-    const cid = String(formData.get("classId") || classId).trim();
+    const resolved = resolveLunchClass(
+      String(formData.get("classId") || classId),
+      String(formData.get("class") || className),
+    );
+    if (!resolved) {
+      alert("請先選擇正確班級");
+      setLoading(false);
+      return;
+    }
     const comment = String(formData.get("comment") || "");
     try {
       const row = await createLunchReport({
         kind: "portion",
-        classId: cid,
-        className: name,
+        classId: resolved.classId,
+        className: resolved.className,
         dish: dishHint,
         dishes: targets,
         portion,
         comment,
         menuDate,
       });
-      rememberClassFromReport({ classId: cid, className: name });
+      rememberClassFromReport({
+        classId: resolved.classId,
+        className: resolved.className,
+      });
       notifyLunch(row);
       setDone(true);
     } catch {
@@ -871,13 +930,20 @@ function LeftoverForm({
     }
     setLoading(true);
     const formData = new FormData(e.currentTarget);
-    const name = String(formData.get("class") || className).trim();
-    const cid = String(formData.get("classId") || classId).trim();
+    const resolved = resolveLunchClass(
+      String(formData.get("classId") || classId),
+      String(formData.get("class") || className),
+    );
+    if (!resolved) {
+      alert("請先選擇正確班級");
+      setLoading(false);
+      return;
+    }
     try {
       const row = await createLunchReport({
         kind: "leftover",
-        classId: cid,
-        className: name,
+        classId: resolved.classId,
+        className: resolved.className,
         dish: dishHint || (targets.length === 1 ? targets[0] : null),
         dishes: leftover === "none" ? [] : targets,
         leftover,
@@ -885,7 +951,10 @@ function LeftoverForm({
         cleaning: formData.get("cleaning") === "on",
         menuDate,
       });
-      rememberClassFromReport({ classId: cid, className: name });
+      rememberClassFromReport({
+        classId: resolved.classId,
+        className: resolved.className,
+      });
       notifyLunch(row);
       setDone(true);
     } catch {
@@ -998,26 +1067,36 @@ function SafetyForm({
     e.preventDefault();
     setLoading(true);
     const formData = new FormData(e.currentTarget);
-    const name = String(formData.get("class") || className).trim();
-    const cid = String(formData.get("classId") || classId).trim();
+    const resolved = resolveLunchClass(
+      String(formData.get("classId") || classId),
+      String(formData.get("class") || className),
+    );
+    if (!resolved) {
+      alert("請先選擇正確班級");
+      setLoading(false);
+      return;
+    }
     const issueType = String(formData.get("type") || "其他");
     const description = String(formData.get("description") || "");
     try {
       const photoUrls: string[] = [];
       for (const photo of photos) {
-        const url = await uploadFixPhoto(photo.file, cid || "lunch");
+        const url = await uploadFixPhoto(photo.file, resolved.classId);
         photoUrls.push(url);
       }
       const row = await createLunchReport({
         kind: "safety",
-        classId: cid,
-        className: name,
+        classId: resolved.classId,
+        className: resolved.className,
         dish: dishHint,
         comment: `${issueType}：${description}`.slice(0, 400),
         photoUrls,
         menuDate,
       });
-      rememberClassFromReport({ classId: cid, className: name });
+      rememberClassFromReport({
+        classId: resolved.classId,
+        className: resolved.className,
+      });
       notifyLunch(row);
       setDone(true);
     } catch (err) {

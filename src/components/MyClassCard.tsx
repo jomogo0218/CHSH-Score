@@ -35,7 +35,7 @@ export function MyClassCard({
         pending ? "alert-box" : "mine-box"
       }`}
     >
-      <p className="text-xs font-semibold text-mint">我的班</p>
+      <p className="text-xs font-semibold text-mint">我的班 · 看缺失與回報改善</p>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="font-[family-name:var(--font-display)] text-xl font-bold text-ink">

@@ -6,10 +6,16 @@ import { useEffect, useState } from "react";
 import { logoutAdmin, subscribeAuth } from "@/lib/firebase/auth";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
 import { fetchUserProfile } from "@/lib/firebase/firestore";
-import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import {
+  HeaderClassRoster,
+  inspectRouteFromPath,
+} from "@/components/HeaderClassRoster";
+import { NavMoreMenu } from "@/components/NavMoreMenu";
+import { CLASS_ROSTER } from "@/lib/constants";
 import { usePinnedClass } from "@/lib/class-pin/use-pinned-class";
 import { onSupplyPendingCount } from "@/lib/live/supply-events";
 import { onLunchPendingCount } from "@/lib/live/lunch-events";
+import { rosterChipLabel } from "@/lib/roster/labels";
 import {
   LUNCH_LABEL,
   SITE_NAME,
@@ -17,26 +23,21 @@ import {
   TEACHER_ZONE_LABEL,
 } from "@/lib/constants";
 
-type NavLink = { href: string; label: string };
+type NavLink = { href: string; label: string; badge?: number };
 
-/** 導師／訪客：只留日常需要的 */
-const TEACHER_LINKS: NavLink[] = [
+const TEACHER_PRIMARY: NavLink[] = [
   { href: "/", label: TEACHER_ZONE_LABEL },
-  { href: "/recycle", label: "回收" },
-  { href: "/supply", label: "領用" },
   { href: "/lunch", label: LUNCH_LABEL },
+  { href: "/supply", label: "領用" },
 ];
 
-/** 組長登入後：完整工具 */
-const STAFF_LINKS: NavLink[] = [
+const TEACHER_MORE: NavLink[] = [{ href: "/recycle", label: "回收" }];
+
+const STAFF_PRIMARY: NavLink[] = [
   { href: "/", label: TEACHER_ZONE_LABEL },
-  { href: "/board", label: "看板" },
-  { href: "/recycle", label: "回收" },
-  { href: "/supply", label: "領用" },
-  { href: "/lunch", label: LUNCH_LABEL },
-  { href: "/lunch/inbox", label: "午餐收件" },
-  { href: "/usage", label: "用量" },
   { href: "/inspect", label: "巡察" },
+  { href: "/lunch/inbox", label: "收件" },
+  { href: "/board", label: "看板" },
 ];
 
 function classIdFromPath(pathname: string): string | null {
@@ -44,13 +45,34 @@ function classIdFromPath(pathname: string): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+function rosterButtonLabel(classId: string | undefined): string {
+  if (!classId) return "選班";
+  const row = CLASS_ROSTER.find((c) => c.class_id === classId);
+  if (!row) return "選班";
+  return rosterChipLabel(row.class_name, row.grade);
+}
+
 export function SiteHeader() {
   const pathname = usePathname() ?? "/";
   const [isAdmin, setIsAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(!isFirebaseConfigured());
-  const { classId: pinnedClassId } = usePinnedClass();
+  const { classId: pinnedClassId, pin } = usePinnedClass();
   const [pendingSupply, setPendingSupply] = useState(0);
   const [pendingLunch, setPendingLunch] = useState(0);
+  const [rosterOpen, setRosterOpen] = useState(false);
+
+  const inspectRoute = inspectRouteFromPath(pathname);
+  const rosterClassId =
+    inspectRoute.classId ??
+    pinnedClassId ??
+    classIdFromPath(pathname) ??
+    undefined;
+
+  useEffect(() => {
+    if (pathname === "/inspect" && !pinnedClassId && !inspectRoute.classId) {
+      setRosterOpen(true);
+    }
+  }, [pathname, pinnedClassId, inspectRoute.classId]);
 
   useEffect(() => onSupplyPendingCount(setPendingSupply), []);
   useEffect(() => onLunchPendingCount(setPendingLunch), []);
@@ -81,14 +103,28 @@ export function SiteHeader() {
 
   const classId = classIdFromPath(pathname);
   const myClassId = pinnedClassId ?? classId;
-  const links: NavLink[] = isAdmin
-    ? STAFF_LINKS
+
+  const primaryLinks: NavLink[] = isAdmin
+    ? STAFF_PRIMARY.map((link) =>
+        link.href === "/lunch/inbox"
+          ? { ...link, badge: pendingLunch }
+          : link,
+      )
     : [
-        ...TEACHER_LINKS,
+        ...TEACHER_PRIMARY,
         ...(myClassId
           ? [{ href: `/classes/${myClassId}`, label: "本班" } satisfies NavLink]
           : []),
       ];
+
+  const moreLinks: NavLink[] = isAdmin
+    ? [
+        { href: "/recycle", label: "回收" },
+        { href: "/supply", label: "領用", badge: pendingSupply },
+        { href: "/lunch", label: LUNCH_LABEL },
+        { href: "/usage", label: "用量" },
+      ]
+    : TEACHER_MORE;
 
   async function onLogout() {
     try {
@@ -97,6 +133,15 @@ export function SiteHeader() {
       // ignore
     }
   }
+
+  const showRosterButton = true;
+
+  const rosterContext = {
+    selectedId: rosterClassId,
+    afterPinPath: inspectRoute.onInspect
+      ? (id: string) => `/inspect/${id}`
+      : undefined,
+  };
 
   return (
     <header className="site-header sticky top-0 z-40 border-b border-line/70 bg-paper/90 backdrop-blur-md">
@@ -110,7 +155,7 @@ export function SiteHeader() {
           </span>
         </Link>
         <nav className="flex shrink-0 items-center gap-1.5 text-xs sm:gap-2 sm:text-sm">
-          {links.map((link) => {
+          {primaryLinks.map((link) => {
             const active =
               link.href === "/"
                 ? pathname === "/"
@@ -122,31 +167,42 @@ export function SiteHeader() {
                 className={`btn-block btn-nav ${active ? "is-active" : ""}`}
               >
                 {link.label}
-                {link.href === "/supply" && isAdmin && pendingSupply > 0
-                  ? ` ${pendingSupply}`
-                  : ""}
-                {link.href === "/lunch/inbox" && isAdmin && pendingLunch > 0
-                  ? ` ${pendingLunch}`
-                  : ""}
+                {link.badge && link.badge > 0 ? ` ${link.badge}` : ""}
               </Link>
             );
           })}
-          <ThemeSwitcher />
-          {authReady && isAdmin ? (
+          {showRosterButton ? (
             <button
               type="button"
-              onClick={() => void onLogout()}
-              className="btn-block btn-nav"
+              onClick={() => setRosterOpen((v) => !v)}
+              className={`btn-block btn-nav max-w-[5.5rem] truncate sm:max-w-none ${
+                rosterOpen ? "is-active" : ""
+              }`}
+              aria-expanded={rosterOpen}
+              title={
+                rosterClassId
+                  ? `${CLASS_ROSTER.find((c) => c.class_id === rosterClassId)?.class_name ?? rosterClassId}｜點擊換班`
+                  : "選擇班級"
+              }
             >
-              登出
+              {rosterButtonLabel(rosterClassId)}
             </button>
-          ) : (
-            <Link href="/login" className="btn-block btn-nav">
-              組長
-            </Link>
-          )}
+          ) : null}
+          <NavMoreMenu
+            pathname={pathname}
+            items={moreLinks}
+            showLogout={authReady && isAdmin}
+            onLogout={() => void onLogout()}
+            showLogin={authReady && !isAdmin}
+          />
         </nav>
       </div>
+      <HeaderClassRoster
+        open={rosterOpen}
+        onClose={() => setRosterOpen(false)}
+        context={rosterContext}
+        onPinClass={pin}
+      />
     </header>
   );
 }

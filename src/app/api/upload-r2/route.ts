@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   AuthRequiredError,
   ForbiddenError,
-  requireUploadRoleIfConfigured,
+  requireAdminIfConfigured,
 } from "@/lib/firebase/verify-id-token";
 import { buildObjectKey } from "@/lib/r2/upload";
 import { hasR2Credentials, putR2Object } from "@/lib/r2/server";
@@ -18,12 +18,11 @@ const ALLOWED_TYPES = new Set([
 ]);
 
 /**
- * 上傳照片至 Cloudflare R2。
- * Firebase 已設定時須登入，且 users.role 為 admin／導師／衛生股長。
+ * 巡察照片上傳至 Cloudflare R2（僅衛生組長 admin）。
  */
 export async function POST(request: NextRequest) {
   try {
-    await requireUploadRoleIfConfigured(request);
+    await requireAdminIfConfigured(request);
 
     const form = await request.formData();
     const file = form.get("file");

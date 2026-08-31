@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { ClassDirectory } from "@/components/ClassDirectory";
 import { HallFeed, RankBoard, WeeklyBoard } from "@/components/HallFeed";
 import { MyClassCard } from "@/components/MyClassCard";
-import { RememberClassPanel } from "@/components/RememberClassPanel";
 import { SetupStatusBanner } from "@/components/SetupStatusBanner";
 import { FETCH_TTL_MS, setCached, withTtlCache } from "@/lib/cache/ttl";
 import { usePinnedClass } from "@/lib/class-pin/use-pinned-class";
@@ -65,8 +64,12 @@ function liveToInspection(payload: LiveFeedPayload): InspectionDoc {
 }
 
 export function HallClient() {
-  const [feed, setFeed] = useState<InspectionDoc[]>(() => getLatestFeed());
-  const [source, setSource] = useState("demo（預覽）");
+  const [feed, setFeed] = useState<InspectionDoc[]>(() =>
+    isFirebaseConfigured() ? [] : getLatestFeed(),
+  );
+  const [source, setSource] = useState(
+    isFirebaseConfigured() ? "firestore…" : "demo（預覽）",
+  );
   const [liveHint, setLiveHint] = useState<string | null>(null);
   const { classId: pinnedClassId } = usePinnedClass();
   const semesterStart = taiwanSemesterStart();
@@ -117,14 +120,18 @@ export function HallClient() {
         }
       }
       if (cancelled) return;
+      // 正式 Firebase 環境永不混入 demo，避免假缺失／假累計
       const demo =
-        remote.length === 0 && local.length === 0 ? getLatestFeed() : [];
+        !configured && remote.length === 0 && local.length === 0
+          ? getLatestFeed()
+          : [];
       const merged = mergeFeed(remote, local, demo);
       setFeed(merged);
       if (remote.length) {
         setSource(fromCache ? "firestore(cache)" : "firestore");
       } else if (local.length) setSource("local");
-      else setSource(demo.length ? "demo（預覽）" : "empty");
+      else if (demo.length) setSource("demo（預覽）");
+      else setSource(configured ? "firestore" : "empty");
     }
 
     void load();
@@ -136,10 +143,12 @@ export function HallClient() {
     };
   }, [semesterStart]);
 
-  const openFeed = feed.filter((i) => i.status !== "fixed");
-  const weekRows = weeklyDeficiencyByClass(feed);
-  const monthRows = monthlyDeficiencyByClass(feed);
-  const semesterRows = semesterDeficiencyByClass(feed);
+  const openFeed = feed.filter((i) => i.status === "pending_fix");
+  const weekRows = weeklyDeficiencyByClass(feed).filter((r) => r.count > 0);
+  const monthRows = monthlyDeficiencyByClass(feed).filter((r) => r.count > 0);
+  const semesterRows = semesterDeficiencyByClass(feed).filter(
+    (r) => r.count > 0,
+  );
   const weekLabel = `${taiwanWeekStart().replaceAll("-", "/")}～${taiwanWeekEnd().replaceAll("-", "/")}`;
   const monthLabel = `${taiwanMonthStart().replaceAll("-", "/")}～${taiwanMonthEnd().replaceAll("-", "/")}`;
   const semesterLabel = `${taiwanSemesterStart().replaceAll("-", "/")}～${taiwanSemesterEnd().replaceAll("-", "/")}`;
@@ -163,17 +172,16 @@ export function HallClient() {
         </p>
       </section>
 
-      {pinnedClassId ? (
-        <MyClassCard classId={pinnedClassId} inspections={feed} />
-      ) : (
-        <RememberClassPanel />
-      )}
+      {pinnedClassId ? <MyClassCard classId={pinnedClassId} inspections={feed} /> : null}
       {weekRows.length || monthRows.length || semesterRows.length ? (
         <details className="panel animate-rise p-3 sm:p-4">
           <summary className="cursor-pointer list-none font-[family-name:var(--font-display)] text-lg font-bold text-mint [&::-webkit-details-marker]:hidden">
             累計缺失
             <span className="ml-2 text-xs font-normal text-muted">點開看</span>
           </summary>
+          <p className="mt-2 text-[11px] text-muted">
+            同一班同一天只算一次；已銷案的不重複計入。
+          </p>
           <div className="mt-3 space-y-4">
             <WeeklyBoard
               rows={weekRows}
@@ -196,7 +204,13 @@ export function HallClient() {
         </details>
       ) : null}
       <HallFeed items={openFeed.slice(0, 12)} highlightClassId={pinnedClassId} />
-      <ClassDirectory classes={allClasses} highlightClassId={pinnedClassId} />
+      {pinnedClassId ? (
+        <p className="text-center text-sm text-muted">
+          要換班請點右上角「選班」。
+        </p>
+      ) : (
+        <ClassDirectory classes={allClasses} highlightClassId={pinnedClassId} />
+      )}
     </div>
   );
 }

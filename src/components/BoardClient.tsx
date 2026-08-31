@@ -42,7 +42,9 @@ function liveToInspection(payload: LiveFeedPayload): InspectionDoc {
 }
 
 export function BoardClient() {
-  const [items, setItems] = useState<InspectionDoc[]>(() => getLatestFeed());
+  const [items, setItems] = useState<InspectionDoc[]>(() =>
+    isFirebaseConfigured() ? [] : getLatestFeed(),
+  );
 
   useLiveFeedSubscription((payload) => {
     const doc = liveToInspection(payload);
@@ -74,7 +76,9 @@ export function BoardClient() {
       }
       if (cancelled) return;
       const demo =
-        remote.length === 0 && local.length === 0 ? getLatestFeed() : [];
+        !configured && remote.length === 0 && local.length === 0
+          ? getLatestFeed()
+          : [];
       setItems(mergeFeed(remote, local, demo));
     }
 
