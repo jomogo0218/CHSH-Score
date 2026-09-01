@@ -19,7 +19,6 @@ import { rosterChipLabel } from "@/lib/roster/labels";
 import {
   LUNCH_LABEL,
   SITE_NAME,
-  SITE_TAGLINE,
   TEACHER_ZONE_LABEL,
 } from "@/lib/constants";
 
@@ -147,14 +146,11 @@ export function SiteHeader() {
     <header className="site-header sticky top-0 z-40 border-b border-line/70 bg-paper/90 backdrop-blur-md">
       <div className="site-shell flex items-center justify-between gap-2 py-2">
         <Link href="/" className="min-w-0 shrink">
-          <span className="block truncate font-[family-name:var(--font-display)] text-base font-bold leading-tight tracking-wide text-mint sm:text-lg">
+          <span className="block truncate font-[family-name:var(--font-display)] text-lg font-bold leading-tight tracking-wide text-mint sm:text-xl">
             {SITE_NAME}
           </span>
-          <span className="hidden text-[11px] text-muted sm:block">
-            {SITE_TAGLINE}
-          </span>
         </Link>
-        <nav className="flex shrink-0 items-center gap-1.5 text-xs sm:gap-2 sm:text-sm">
+        <nav className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           {primaryLinks.map((link) => {
             const active =
               link.href === "/"

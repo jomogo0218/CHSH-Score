@@ -323,6 +323,25 @@
   --color-line: var(--line);
   --color-strong: var(--accent-strong);
   --font-sans: var(--font-noto), "Noto Sans TC", sans-serif;
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5rem;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.625rem;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.3125rem;
+  --text-xl--line-height: 1.875rem;
+  --text-2xl: 1.5625rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 1.9375rem;
+  --text-3xl--line-height: 2.375rem;
+}
+
+html {
+  font-size: 106.25%;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -334,17 +353,31 @@ body {
   );
   color: var(--foreground);
   font-family: var(--font-noto), "Noto Sans TC", sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
   min-height: 100vh;
+}
+
+/* 舊版 10–13px 硬編碼一併放大 */
+[class*="text-[10px]"],
+[class*="text-[11px]"] {
+  font-size: 0.875rem !important;
+  line-height: 1.35;
+}
+
+[class*="text-[13px]"] {
+  font-size: 1rem !important;
+  line-height: 1.4;
 }
 
 .site-shell {
   margin-inline: auto;
-  width: min(40rem, calc(100% - 1.25rem));
+  width: min(42rem, calc(100% - 1rem));
 }
 
 @media (min-width: 640px) {
   .site-shell {
-    width: min(56rem, calc(100% - 2rem));
+    width: min(58rem, calc(100% - 1.5rem));
   }
 }
 
@@ -577,10 +610,10 @@ body {
 
 .btn-nav {
   --btn-depth: 3px;
-  min-height: 2.15rem;
-  min-width: 2.15rem;
-  padding: 0.3rem 0.55rem;
-  font-size: 0.75rem;
+  min-height: 2.35rem;
+  min-width: 2.35rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.9375rem;
 }
 
 .btn-nav.is-active {
@@ -590,16 +623,17 @@ body {
 
 .btn-wide {
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.7rem 1rem;
+  min-height: 2.85rem;
+  padding: 0.65rem 1rem;
+  font-size: 1rem;
 }
 
 .btn-chip {
   --btn-depth: 3px;
-  min-height: 2.15rem;
+  min-height: 2.5rem;
   min-width: 0;
-  padding: 0.25rem 0.2rem;
-  font-size: 0.75rem;
+  padding: 0.3rem 0.35rem;
+  font-size: 0.9375rem;
 }
 
 .btn-on-dark {
@@ -611,10 +645,10 @@ body {
 
 @media (min-width: 640px) {
   .btn-nav {
-    font-size: 0.8125rem;
+    font-size: 1rem;
   }
   .btn-chip {
-    font-size: 0.8125rem;
+    font-size: 1rem;
   }
 }
 

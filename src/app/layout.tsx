@@ -82,8 +82,8 @@ export default function RootLayout({
         <ScreenDeficiencyGlow />
         <SiteHeader />
         <OfflineSync />
-        <main className="site-shell py-3 sm:py-5">{children}</main>
-        <footer className="site-shell pb-6 pt-1 text-center text-[11px] text-muted">
+        <main className="site-shell py-2 sm:py-3">{children}</main>
+        <footer className="site-shell pb-4 pt-1 text-center text-xs text-muted">
           {SITE_NAME} · 可加入主畫面使用
         </footer>
       </body>

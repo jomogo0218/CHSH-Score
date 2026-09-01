@@ -154,10 +154,10 @@ export function HallClient() {
   const semesterLabel = `${taiwanSemesterStart().replaceAll("-", "/")}～${taiwanSemesterEnd().replaceAll("-", "/")}`;
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-2.5 sm:space-y-3">
       <SetupStatusBanner />
       <div
-        className="atelier-hero h-28 overflow-hidden rounded-[0.75rem] bg-cover bg-center shadow-sm sm:h-36"
+        className="atelier-hero h-20 overflow-hidden rounded-[0.75rem] bg-cover bg-center shadow-sm sm:h-24"
         style={{ backgroundImage: "url(/themes/atelier/classroom.jpg)" }}
         aria-hidden
       />
@@ -165,11 +165,7 @@ export function HallClient() {
         <h1 className="font-[family-name:var(--font-display)] text-2xl font-extrabold leading-tight text-ink sm:text-3xl">
           {TEACHER_ZONE_LABEL}
         </h1>
-        <p className="text-sm text-muted">{TEACHER_ZONE_TAGLINE}</p>
-        <p className="text-[11px] text-muted">
-          {source}
-          {liveHint ? ` · ${liveHint}` : ""}
-        </p>
+        <p className="text-base text-muted">{TEACHER_ZONE_TAGLINE}</p>
       </section>
 
       {pinnedClassId ? <MyClassCard classId={pinnedClassId} inspections={feed} /> : null}

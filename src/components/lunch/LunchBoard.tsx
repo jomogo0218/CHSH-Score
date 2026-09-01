@@ -380,7 +380,7 @@ export function LunchBoard() {
                         key={`${menu.date}-${dish}-${idx}`}
                         type="button"
                         onClick={() => onPickDish(dish)}
-                        className={`flex min-h-[4.75rem] flex-col items-start justify-between rounded-xl border px-2.5 py-2.5 text-left transition active:scale-[0.98] ${
+                        className={`flex min-h-[4.25rem] flex-col items-start justify-between rounded-xl border px-2.5 py-2 text-left transition active:scale-[0.98] ${
                           active
                             ? "border-mint bg-[var(--accent-soft)] ring-2 ring-mint/40"
                             : isMain
@@ -388,13 +388,13 @@ export function LunchBoard() {
                               : "border-line/80 bg-panel"
                         }`}
                       >
-                        <span className="text-[10px] font-bold text-muted">
+                        <span className="text-xs font-bold text-muted">
                           {String(idx + 1).padStart(2, "0")}
                           {isMain ? " · 主菜" : ""}
                         </span>
                         <span
-                          className={`mt-1.5 w-full break-words font-bold leading-snug text-ink ${
-                            isMain ? "text-sm sm:text-base" : "text-xs sm:text-sm"
+                          className={`mt-1 w-full break-words font-bold leading-tight text-ink ${
+                            isMain ? "text-base sm:text-lg" : "text-sm sm:text-base"
                           }`}
                         >
                           {dish}
