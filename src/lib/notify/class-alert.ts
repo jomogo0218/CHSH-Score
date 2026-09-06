@@ -52,10 +52,10 @@ export function notifyClassDeficiency(input: {
   }
 
   const name = input.className ?? displayClassName(input.classId);
-  const title = `${name} 有缺失`;
+  const title = `${name} 有提醒`;
   const body =
     count > 0
-      ? `缺失 ${count} 次，請點進去回報改善`
+      ? `提醒 ${count} 次，請點進去回報改善`
       : "待改善，請點進去回報";
   const url = classPageUrl(input.classId);
 

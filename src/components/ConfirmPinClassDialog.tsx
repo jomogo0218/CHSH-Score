@@ -36,7 +36,7 @@ export function ConfirmPinClassDialog({
           確認是 {className}導師 {teacherLabel}？
         </p>
         <p className="mt-2 text-center text-xs text-muted">
-          之後午餐回報、領用與缺失提醒都會以本班為準。
+          之後午餐回報、領用與提醒通知都會以本班為準。
         </p>
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button type="button" onClick={onCancel} className="btn-block py-2.5 text-sm">

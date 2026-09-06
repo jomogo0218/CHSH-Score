@@ -9,9 +9,7 @@ import { getFirebaseAuth, isFirebaseConfigured } from "@/lib/firebase/client";
 import { subscribeAuth } from "@/lib/firebase/auth";
 import {
   createSupplyRequest,
-  fetchSupplyRequests,
   fetchUserProfile,
-  subscribeSupplyRequests,
   updateSupplyRequestStatus,
 } from "@/lib/firebase/firestore";
 import {
@@ -19,6 +17,7 @@ import {
   saveLocalSupplyRequest,
   updateLocalSupplyStatus,
 } from "@/lib/local/store";
+import { subscribeSupplyHub } from "@/lib/live/supply-hub";
 import { emitSupplyUpdate, onSupplyUpdate } from "@/lib/live/supply-events";
 import { rememberClassFromReport } from "@/lib/class-pin/remember";
 import {
@@ -30,10 +29,11 @@ import {
 import {
   SUPPLY_ITEMS,
   SUPPLY_STATUS_LABELS,
-  supplyItemById,
+  SWEEP_TOOL_ITEM,
 } from "@/lib/supply/catalog";
 import type { SupplyRequestDoc, SupplyStatus } from "@/lib/types";
 import { PageHero } from "@/components/PageHero";
+import { WaitOverlay } from "@/components/WaitOverlay";
 
 function mergeRows(remote: SupplyRequestDoc[], local: SupplyRequestDoc[]) {
   const map = new Map<string, SupplyRequestDoc>();
@@ -44,10 +44,11 @@ function mergeRows(remote: SupplyRequestDoc[], local: SupplyRequestDoc[]) {
 export function SupplyClient() {
   const { classId: pinnedClassId } = usePinnedClass();
   const pinned = CLASS_ROSTER.find((c) => c.class_id === pinnedClassId);
-  const [itemIds, setItemIds] = useState<string[]>([SUPPLY_ITEMS[0].id]);
-  const [quantity, setQuantity] = useState(1);
-  const [applicantName, setApplicantName] = useState("導師");
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => ({
+    [SUPPLY_ITEMS[0].id]: 1,
+  }));
   const [note, setNote] = useState("");
+  const [sweepNote, setSweepNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -68,18 +69,11 @@ export function SupplyClient() {
   }, []);
 
   useEffect(() => {
-    let unsub: (() => void) | undefined;
-    if (isFirebaseConfigured()) {
-      try {
-        unsub = subscribeSupplyRequests((remote) => {
+    const unsub = isFirebaseConfigured()
+      ? subscribeSupplyHub((remote) => {
           setRows(mergeRows(remote, getLocalSupplyRequests()));
-        });
-      } catch {
-        void fetchSupplyRequests()
-          .then((remote) => setRows(mergeRows(remote, getLocalSupplyRequests())))
-          .catch(() => setRows(getLocalSupplyRequests()));
-      }
-    }
+        })
+      : undefined;
     const stop = onSupplyUpdate((row) => {
       setRows((prev) => mergeRows([row], prev));
     });
@@ -95,10 +89,23 @@ export function SupplyClient() {
   );
   const pending = rows.filter((row) => row.status === "pending");
 
+  function setItemQty(id: string, raw: number) {
+    const n = Math.max(0, Math.min(10, Math.floor(raw) || 0));
+    setQuantities((prev) => {
+      const next = { ...prev };
+      if (n <= 0) delete next[id];
+      else next[id] = n;
+      return next;
+    });
+  }
+
   function toggleItem(id: string) {
-    setItemIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+    setQuantities((prev) => {
+      const next = { ...prev };
+      if (next[id]) delete next[id];
+      else next[id] = 1;
+      return next;
+    });
   }
 
   async function onSubmit() {
@@ -107,62 +114,94 @@ export function SupplyClient() {
       setMessage("請先按右上角「選班」記住本班。");
       return;
     }
-    if (itemIds.length === 0) {
-      setMessage("請至少勾選一項用品");
+    const selected = SUPPLY_ITEMS.filter((item) => (quantities[item.id] ?? 0) > 0);
+    const broomMsg = sweepNote.trim().slice(0, 200);
+    if (selected.length === 0 && !broomMsg) {
+      setMessage("請至少選擇一項用品，或填寫掃具申請留言。");
       return;
     }
-    const name = applicantName.trim() || "導師";
+    const name =
+      pinned?.homeroom_teacher?.trim() ||
+      CLASS_ROSTER.find((c) => c.class_id === resolved)?.homeroom_teacher?.trim() ||
+      "導師";
     setBusy(true);
     setMessage("正在送出申請…");
+
+    async function saveOne(input: {
+      itemId: string;
+      itemLabel: string;
+      quantity: number;
+      noteText: string;
+    }) {
+      let row: SupplyRequestDoc;
+      if (isFirebaseConfigured()) {
+        row = await createSupplyRequest({
+          classId: resolved!,
+          itemId: input.itemId,
+          itemLabel: input.itemLabel,
+          quantity: input.quantity,
+          note: input.noteText,
+          applicantName: name,
+        });
+      } else {
+        row = {
+          request_id: `local_${Date.now()}_${input.itemId}`,
+          class_id: resolved!,
+          item_id: input.itemId,
+          item_label: input.itemLabel,
+          quantity: input.quantity,
+          note: input.noteText.trim(),
+          applicant_name: name,
+          status: "pending",
+          created_at: new Date().toISOString(),
+        };
+        saveLocalSupplyRequest(row);
+      }
+      emitSupplyUpdate(row);
+      rememberClassFromReport({ classId: resolved! });
+      let notified = true;
+      try {
+        const res = await fetch("/api/notify-staff", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            classId: resolved,
+            itemId: input.itemId,
+            itemLabel: input.itemLabel,
+            quantity: input.quantity,
+            applicantName: name,
+            note: input.noteText,
+          }),
+        });
+        if (!res.ok) notified = false;
+      } catch {
+        notified = false;
+      }
+      return { row, notified };
+    }
+
     try {
       const saved: SupplyRequestDoc[] = [];
       let notifyFail = 0;
-      for (const itemId of itemIds) {
-        const item = supplyItemById(itemId);
-        if (!item) continue;
-        let row: SupplyRequestDoc;
-        if (isFirebaseConfigured()) {
-          row = await createSupplyRequest({
-            classId: resolved,
-            itemId: item.id,
-            itemLabel: item.label,
-            quantity,
-            note,
-            applicantName: name,
-          });
-        } else {
-          row = {
-            request_id: `local_${Date.now()}_${item.id}`,
-            class_id: resolved,
-            item_id: item.id,
-            item_label: item.label,
-            quantity,
-            note: note.trim(),
-            applicant_name: name,
-            status: "pending",
-            created_at: new Date().toISOString(),
-          };
-          saveLocalSupplyRequest(row);
-        }
+      for (const item of selected) {
+        const { row, notified } = await saveOne({
+          itemId: item.id,
+          itemLabel: item.label,
+          quantity: quantities[item.id] ?? 1,
+          noteText: note,
+        });
         saved.push(row);
-        emitSupplyUpdate(row);
-        rememberClassFromReport({ classId: resolved });
-        try {
-          const res = await fetch("/api/notify-staff", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              classId: resolved,
-              itemId: item.id,
-              itemLabel: item.label,
-              quantity,
-              applicantName: name,
-            }),
-          });
-          if (!res.ok) notifyFail += 1;
-        } catch {
-          notifyFail += 1;
-        }
+        if (!notified) notifyFail += 1;
+      }
+      if (broomMsg) {
+        const { row, notified } = await saveOne({
+          itemId: SWEEP_TOOL_ITEM.id,
+          itemLabel: SWEEP_TOOL_ITEM.label,
+          quantity: 1,
+          noteText: broomMsg,
+        });
+        saved.push(row);
+        if (!notified) notifyFail += 1;
       }
       setRows((prev) => mergeRows(saved, prev));
       setMessage(
@@ -171,6 +210,8 @@ export function SupplyClient() {
           : `已送出 ${saved.length} 筆申請。組長處理後請至學務處領取。`,
       );
       setNote("");
+      setSweepNote("");
+      setQuantities({ [SUPPLY_ITEMS[0].id]: 1 });
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "送出失敗");
     } finally {
@@ -279,13 +320,20 @@ export function SupplyClient() {
 
   return (
     <div className="space-y-3 sm:space-y-4">
+      <WaitOverlay
+        open={busy}
+        message="請稍候，系統處理中…"
+        detail="申請送出或狀態更新中，請勿關閉頁面"
+      />
       <PageHero src="/themes/atelier/supply.jpg" label="學務處領用" />
       <header className="animate-rise space-y-1">
         <h1 className="font-[family-name:var(--font-display)] text-xl font-bold text-mint sm:text-2xl">
           學務處領用申請
         </h1>
         <p className="text-sm text-muted">
-          刷洗廁所清潔劑、小垃圾桶塑膠袋、洗手台肥皂請先在此申請，再到學務處領取。不必登入。
+          刷洗廁所清潔劑、小垃圾桶塑膠袋、洗手台肥皂：
+          <strong className="text-coral">先申請，才到學務處領取</strong>
+          。不必登入。
         </p>
       </header>
 
@@ -296,49 +344,62 @@ export function SupplyClient() {
         <div className="rounded-lg bg-paper/80 px-3 py-2 text-sm ring-1 ring-line">
           {pinned ? (
             <p>
-              申請班級：<span className="font-semibold text-ink">{pinned.class_name}</span>
+              申請班級：
+              <span className="font-semibold text-ink">{pinned.class_name}</span>
+              {pinned.homeroom_teacher?.trim() ? (
+                <span className="text-ink">
+                  {" "}
+                  · 導師 {pinned.homeroom_teacher.trim()}
+                </span>
+              ) : null}
               <span className="ml-1 text-xs text-muted">（右上角可換班）</span>
             </p>
           ) : (
             <p className="text-muted">請先按右上角「選班」記住本班。</p>
           )}
         </div>
-        <div className="space-y-1.5">
-          <p className="text-sm">用品（可複選）</p>
-          {SUPPLY_ITEMS.map((item) => (
-            <label key={item.id} className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={itemIds.includes(item.id)}
-                onChange={() => toggleItem(item.id)}
-                className="mt-1"
-              />
-              <span>
-                <span className="font-semibold text-ink">{item.label}</span>
-                <span className="ml-1 text-xs text-muted">{item.hint}</span>
-              </span>
-            </label>
-          ))}
+        <div className="space-y-2">
+          <p className="text-sm">用品（可複選，右側選數量）</p>
+          {SUPPLY_ITEMS.map((item) => {
+            const checked = (quantities[item.id] ?? 0) > 0;
+            return (
+              <div
+                key={item.id}
+                className="flex items-center gap-2 rounded-lg border border-line bg-paper/80 px-2.5 py-2"
+              >
+                <label className="flex min-w-0 flex-1 items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleItem(item.id)}
+                    className="mt-1"
+                  />
+                  <span className="min-w-0">
+                    <span className="font-semibold text-ink">{item.label}</span>
+                    <span className="ml-1 text-xs text-muted">{item.hint}</span>
+                  </span>
+                </label>
+                <label className="flex shrink-0 items-center gap-1 text-xs text-muted">
+                  <span>數量</span>
+                  <select
+                    disabled={!checked}
+                    value={checked ? String(quantities[item.id] ?? 1) : "0"}
+                    onChange={(e) => setItemQty(item.id, Number(e.target.value))}
+                    className="min-w-[3.5rem] rounded-lg border border-line bg-paper px-2 py-1.5 text-sm font-semibold text-ink disabled:opacity-40"
+                    aria-label={`${item.label}數量`}
+                  >
+                    {!checked ? <option value="0">—</option> : null}
+                    {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            );
+          })}
         </div>
-        <label className="block space-y-1 text-sm">
-          <span>數量（每項）</span>
-          <input
-            type="number"
-            min={1}
-            max={99}
-            value={quantity}
-            onChange={(e) => setQuantity(Number(e.target.value) || 1)}
-            className="w-full rounded-lg border border-line bg-paper px-3 py-2"
-          />
-        </label>
-        <label className="block space-y-1 text-sm">
-          <span>申請人</span>
-          <input
-            value={applicantName}
-            onChange={(e) => setApplicantName(e.target.value)}
-            className="w-full rounded-lg border border-line bg-paper px-3 py-2"
-          />
-        </label>
         <label className="block space-y-1 text-sm">
           <span>備註（選填）</span>
           <input
@@ -348,13 +409,27 @@ export function SupplyClient() {
             className="w-full rounded-lg border border-line bg-paper px-3 py-2"
           />
         </label>
+        <label className="block space-y-1 text-sm">
+          <span>掃具申請留言（選填）</span>
+          <textarea
+            value={sweepNote}
+            onChange={(e) => setSweepNote(e.target.value)}
+            rows={2}
+            maxLength={200}
+            placeholder="例如：掃把斷裂需更換、畚箕遺失…"
+            className="w-full rounded-lg border border-line bg-paper px-3 py-2"
+          />
+          <span className="text-xs text-muted">
+            填寫後會另外送出一筆「掃具」申請給學務處
+          </span>
+        </label>
         <button
           type="button"
           disabled={busy}
           onClick={() => void onSubmit()}
           className="btn-block btn-primary btn-wide"
         >
-          {busy ? "處理中…" : "送出申請"}
+          {busy ? "請稍候…" : "送出申請"}
         </button>
         {message ? <p className="text-sm text-muted">{message}</p> : null}
       </section>

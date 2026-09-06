@@ -57,25 +57,23 @@ export async function POST(request: NextRequest) {
     const bytes = file.size;
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    if (hasR2Credentials()) {
-      await putR2Object({ key, body: buffer, contentType });
-      return NextResponse.json({
-        photoUrl: `${publicBase}/${key}`,
-        key,
-        stub: false,
-        bytes,
-        message: "已上傳至 Cloudflare R2",
-      });
+    if (!hasR2Credentials()) {
+      return NextResponse.json(
+        {
+          error:
+            "尚未設定雲端照片儲存（R2），無法上傳。請管理員依 docs/cloud-setup.md 設定後再試。",
+        },
+        { status: 503 },
+      );
     }
 
-    const dataUrl = `data:${contentType};base64,${buffer.toString("base64")}`;
+    await putR2Object({ key, body: buffer, contentType });
     return NextResponse.json({
-      photoUrl: dataUrl,
+      photoUrl: `${publicBase}/${key}`,
       key,
-      stub: true,
+      stub: false,
       bytes,
-      message:
-        "未設定 R2 憑證：回傳 data URL 供本機預覽。請依 docs/cloud-setup.md 設定後即可寫入 R2。",
+      message: "已上傳至 Cloudflare R2",
     });
   } catch (err) {
     if (err instanceof AuthRequiredError) {

@@ -16,6 +16,8 @@ type Props = {
   showLogout?: boolean;
   onLogout?: () => void;
   showLogin?: boolean;
+  /** 導覽列等寬時包一層 flex-1 */
+  equalWidth?: boolean;
 };
 
 export function NavMoreMenu({
@@ -24,6 +26,7 @@ export function NavMoreMenu({
   showLogout,
   onLogout,
   showLogin,
+  equalWidth = false,
 }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -47,13 +50,16 @@ export function NavMoreMenu({
   if (items.length === 0 && !showLogout && !showLogin) return null;
 
   return (
-    <div ref={rootRef} className="relative">
+    <div
+      ref={rootRef}
+      className={`relative ${equalWidth ? "min-w-0 flex-1" : ""}`}
+    >
       <button
         type="button"
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}
-        className={`btn-block btn-nav ${open ? "is-active" : ""}`}
+        className={`btn-block btn-nav ${equalWidth ? "w-full px-0.5" : ""} ${open ? "is-active" : ""}`}
       >
         更多
       </button>
@@ -71,6 +77,7 @@ export function NavMoreMenu({
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch
                   role="menuitem"
                   onClick={() => setOpen(false)}
                   className={`btn-block btn-nav w-full justify-start px-2.5 py-2 text-sm ${

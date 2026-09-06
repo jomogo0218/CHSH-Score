@@ -1,4 +1,4 @@
-const CACHE = "chsh-score-v6";
+const CACHE = "chsh-score-v8";
 const PRECACHE = ["/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -56,8 +56,10 @@ self.addEventListener("fetch", (event) => {
     request.mode === "navigate" ||
     request.destination === "document" ||
     (request.headers.get("accept") || "").includes("text/html");
+  // Next 打包資源也 network-first，減少部署後仍跑舊 JS
+  const isNextAsset = sameOrigin && url.pathname.startsWith("/_next/");
 
-  if (sameOrigin && isDocument) {
+  if (sameOrigin && (isDocument || isNextAsset)) {
     event.respondWith(
       fetch(request)
         .then((response) => {

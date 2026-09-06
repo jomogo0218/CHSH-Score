@@ -24,32 +24,32 @@ export function PinClassBar({ classId }: { classId: string }) {
     setNotify(ok);
   }
 
+  if (!mine) {
+    return (
+      <p className="px-0.5 text-[11px] leading-snug text-muted">
+        記住的是其他班；換班請按「選班」
+        {roster ? `（此頁 ${roster.class_name}）` : ""}
+      </p>
+    );
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {mine ? (
-        <>
-          <span className="text-sm font-semibold text-mint">✓ 本班</span>
-          <button
-            type="button"
-            onClick={() => void toggleNotify()}
-            className={`btn-block px-3 py-2 text-sm ${notify ? "btn-primary" : ""}`}
-          >
-            {notify ? "通知已開" : "本班缺失通知"}
-          </button>
-          <button
-            type="button"
-            onClick={() => unpin()}
-            className="btn-block px-3 py-2 text-xs text-muted"
-          >
-            取消記住
-          </button>
-        </>
-      ) : (
-        <p className="text-xs text-muted">
-          目前記住的是其他班級；要換班請按右上角「選班」
-          {roster ? `（此頁為 ${roster.class_name}）` : ""}。
-        </p>
-      )}
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-xs font-semibold text-mint">✓ 本班</span>
+      <button
+        type="button"
+        onClick={() => void toggleNotify()}
+        className={`btn-block px-2 py-1 text-xs ${notify ? "btn-primary" : ""}`}
+      >
+        {notify ? "通知已開" : "開通知"}
+      </button>
+      <button
+        type="button"
+        onClick={() => unpin()}
+        className="btn-block px-2 py-1 text-[11px] text-muted"
+      >
+        取消記住
+      </button>
     </div>
   );
 }

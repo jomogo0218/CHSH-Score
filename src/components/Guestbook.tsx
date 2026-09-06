@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BurstCamera } from "@/components/BurstCamera";
-import { ROLE_LABELS, STATUS_LABELS } from "@/lib/constants";
+import { PhotoLightbox } from "@/components/PhotoLightbox";
+import { WaitOverlay } from "@/components/WaitOverlay";
+import { CLASS_ROSTER, ROLE_LABELS, STATUS_LABELS } from "@/lib/constants";
 import { useIsAdmin } from "@/lib/auth/use-is-admin";
 import { invalidateCache } from "@/lib/cache/ttl";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
@@ -69,26 +71,70 @@ export function Guestbook({
   const [inspectionId, setInspectionId] = useState(
     () => selectable[0]?.inspection_id ?? "",
   );
-  const [authorName, setAuthorName] = useState("導師");
+  const [authorName, setAuthorName] = useState(() => {
+    const row = CLASS_ROSTER.find((c) => c.class_id === classId);
+    return row?.homeroom_teacher?.trim() || "導師";
+  });
   const [content, setContent] = useState(DEFAULT_FIX_NOTE);
   const [markFixed, setMarkFixed] = useState(!compact);
   const [busy, setBusy] = useState(false);
+  const [waitMessage, setWaitMessage] = useState("請稍候，系統處理中…");
+  const [waitDetail, setWaitDetail] = useState(
+    "照片上傳與送出中，請勿關閉頁面",
+  );
+  const [waitProgress, setWaitProgress] = useState<number | undefined>(
+    undefined,
+  );
   const [message, setMessage] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
   const photosRef = useRef<PendingPhoto[]>([]);
 
+  useEffect(() => {
+    const teacher = CLASS_ROSTER.find((c) => c.class_id === classId)
+      ?.homeroom_teacher?.trim();
+    if (!teacher) return;
+    setAuthorName((prev) => {
+      const cur = prev.trim();
+      if (!cur || cur === "導師") return teacher;
+      if (CLASS_ROSTER.some((c) => c.homeroom_teacher === cur)) return teacher;
+      return prev;
+    });
+  }, [classId]);
+
   function setPhotoQueue(next: PendingPhoto[]) {
+    const nextIds = new Set(next.map((p) => p.id));
+    for (const p of photosRef.current) {
+      if (!nextIds.has(p.id) && p.preview.startsWith("blob:")) {
+        URL.revokeObjectURL(p.preview);
+      }
+    }
     photosRef.current = next;
     setPhotos(next);
   }
 
+  useEffect(() => {
+    return () => {
+      for (const p of photosRef.current) {
+        if (p.preview.startsWith("blob:")) URL.revokeObjectURL(p.preview);
+      }
+    };
+  }, []);
+
   async function onPickPhotos(fileList: FileList | null) {
     if (!fileList?.length) return;
+    const rawFiles = [...fileList].slice(0, 10);
+    setWaitMessage(`壓縮照片 1／${rawFiles.length}`);
+    setWaitDetail("處理中，請勿關閉頁面");
+    setWaitProgress(0);
     setBusy(true);
     setMessage(null);
     try {
       const added: PendingPhoto[] = [];
-      for (const raw of [...fileList].slice(0, 10)) {
+      for (let i = 0; i < rawFiles.length; i++) {
+        const raw = rawFiles[i];
+        setWaitMessage(`壓縮照片 ${i + 1}／${rawFiles.length}`);
+        setWaitProgress(Math.round((i / rawFiles.length) * 100));
         const compressed = await ensureInspectionPhotoSize(raw);
         added.push({
           id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -96,6 +142,7 @@ export function Guestbook({
           preview: URL.createObjectURL(compressed),
           label: `${formatBytes(raw.size)}→${formatBytes(compressed.size)}`,
         });
+        setWaitProgress(Math.round(((i + 1) / rawFiles.length) * 100));
       }
       setPhotoQueue([...photosRef.current, ...added]);
       setMessage(`已加入 ${added.length} 張佐證（可再拍，不會覆蓋舊回報）`);
@@ -103,6 +150,7 @@ export function Guestbook({
       setMessage(err instanceof Error ? err.message : "壓縮失敗");
     } finally {
       setBusy(false);
+      setWaitProgress(undefined);
       if (cameraRef.current) cameraRef.current.value = "";
       if (albumRef.current) albumRef.current.value = "";
     }
@@ -119,6 +167,9 @@ export function Guestbook({
       return;
     }
 
+    setWaitMessage(`上傳佐證 1／${list.length}`);
+    setWaitDetail("請勿關閉或重新整理頁面");
+    setWaitProgress(0);
     setBusy(true);
     setMessage("正在上傳佐證…");
     try {
@@ -154,6 +205,8 @@ export function Guestbook({
 
       for (let i = 0; i < list.length; i++) {
         const photo = list[i];
+        setWaitMessage(`上傳佐證 ${i + 1}／${list.length}`);
+        setWaitProgress(Math.round((i / list.length) * 90));
         const photoUrl = await uploadFixPhoto(photo.file, classId);
         const noteForPhoto =
           list.length > 1 ? `${note}（${i + 1}/${list.length}）` : note;
@@ -185,8 +238,11 @@ export function Guestbook({
           saveLocalComment(local, shouldMarkFixed);
           savedList.push(local);
         }
+        setWaitProgress(Math.round(((i + 1) / list.length) * 90));
       }
 
+      setWaitMessage("發送通知…");
+      setWaitProgress(95);
       setComments((prev) => [...savedList, ...prev]);
       invalidateCache(`class:${classId}`);
       rememberClassFromReport({ classId });
@@ -200,6 +256,7 @@ export function Guestbook({
           .map((c) => c.reply_photo_url)
           .filter((u): u is string => Boolean(u)),
       });
+      setWaitProgress(100);
       setMessage(
         compact
           ? `✅ 已送出 ${savedList.length} 張，等待組長確認改善`
@@ -251,6 +308,7 @@ export function Guestbook({
       );
     } finally {
       setBusy(false);
+      setWaitProgress(undefined);
     }
   }
 
@@ -264,6 +322,20 @@ export function Guestbook({
 
   return (
     <div className="space-y-4">
+      <WaitOverlay
+        open={busy}
+        message={waitMessage}
+        detail={waitDetail}
+        progress={waitProgress}
+      />
+      {viewerUrl ? (
+        <PhotoLightbox
+          urls={[viewerUrl]}
+          index={0}
+          alt="打掃後佐證"
+          onClose={() => setViewerUrl(null)}
+        />
+      ) : null}
       <form
         onSubmit={onSubmit}
         className="space-y-3 rounded-xl border border-line bg-leaf/10 p-4"
@@ -275,7 +347,7 @@ export function Guestbook({
           </p>
         ) : (
           <p className="text-sm text-muted">
-            看到缺失後直接拍照上傳即可，
+            看到提醒後直接拍照上傳即可，
             <strong className="text-ink">不必登入</strong>
             。每次回報都會
             <strong className="text-ink">累積新增</strong>
@@ -442,10 +514,44 @@ export function Guestbook({
           disabled={busy || !inspectionId || photos.length === 0}
           className="btn-block btn-primary btn-wide"
         >
-          {busy ? "處理中…" : `送出（${photos.length} 張）`}
+          {busy ? "請稍候…" : `送出（${photos.length} 張）`}
         </button>
         {message ? <p className="text-sm text-muted">{message}</p> : null}
       </form>
+
+      {compact
+        ? (() => {
+            const fixPhotos = comments
+              .map((c) => c.reply_photo_url)
+              .filter((u): u is string => Boolean(u));
+            if (fixPhotos.length === 0) return null;
+            return (
+              <div className="space-y-2 rounded-xl border border-mint/40 bg-[var(--accent-soft)] p-3">
+                <p className="text-sm font-bold text-mint">
+                  已回報 {fixPhotos.length} 張 · 點擊放大
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {fixPhotos.map((url, i) => (
+                    <button
+                      key={`${url}-${i}`}
+                      type="button"
+                      onClick={() => setViewerUrl(url)}
+                      className="overflow-hidden rounded-lg border border-line"
+                      aria-label={`放大改善照 ${i + 1}`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt=""
+                        className="aspect-square w-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()
+        : null}
 
       {showCommentList ? (
         <>
@@ -465,12 +571,22 @@ export function Guestbook({
               </div>
               <p className="leading-relaxed">{c.content}</p>
               {c.reply_photo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={c.reply_photo_url}
-                  alt="打掃後佐證"
-                  className="mt-3 max-h-48 rounded-lg object-cover"
-                />
+                <button
+                  type="button"
+                  className="mt-3 block"
+                  onClick={() => setViewerUrl(c.reply_photo_url!)}
+                  aria-label="放大查看改善照"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={c.reply_photo_url}
+                    alt="打掃後佐證"
+                    className="max-h-48 rounded-lg object-cover"
+                  />
+                  <span className="mt-1 block text-xs font-semibold text-mint">
+                    點擊放大
+                  </span>
+                </button>
               ) : null}
               {isAdmin ? (
                 <button

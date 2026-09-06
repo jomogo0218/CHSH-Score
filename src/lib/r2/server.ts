@@ -96,7 +96,7 @@ export type R2BucketUsage = {
   usedBytes: number;
 };
 
-/** 列出 bucket 內物件總數與總位元組（分頁加總）。 */
+/** 列出 bucket 內物件總數與總位元組（分頁加總；最長約 20 秒）。 */
 export async function getR2BucketUsage(): Promise<R2BucketUsage> {
   const client = getR2Client();
   const bucket = process.env.R2_BUCKET_NAME ?? null;
@@ -112,8 +112,12 @@ export async function getR2BucketUsage(): Promise<R2BucketUsage> {
   let objectCount = 0;
   let usedBytes = 0;
   let continuationToken: string | undefined;
+  const deadline = Date.now() + 20_000;
+  let pages = 0;
 
   do {
+    if (Date.now() > deadline || pages >= 40) break;
+    pages += 1;
     const res = await client.send(
       new ListObjectsV2Command({
         Bucket: bucket,

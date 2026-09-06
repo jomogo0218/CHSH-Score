@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { StatusBadge } from "@/components/StatusBadge";
+import { WaitOverlay } from "@/components/WaitOverlay";
 import { useIsAdmin } from "@/lib/auth/use-is-admin";
 import { invalidateCache } from "@/lib/cache/ttl";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
@@ -42,6 +44,17 @@ type PhotoRow = Pick<
   "item_id" | "photo_url" | "category" | "note" | "score_deduction"
 >;
 
+/** 自動產生的重複說明一律不顯示；只保留真正有內容的備註 */
+function photoCaption(item: PhotoRow): string | null {
+  const category = (item.category ?? "").trim();
+  const note = (item.note ?? "").trim();
+  if (!note) return null;
+  if (category && (note === category || note.startsWith(category))) return null;
+  if (/巡察佐證/.test(note)) return null;
+  if (/^\d+\s*\/\s*\d+$/.test(note) || /^佐證/.test(note)) return null;
+  return note;
+}
+
 export function AlbumGrid({
   inspections,
   itemsByInspection,
@@ -64,6 +77,10 @@ export function AlbumGrid({
   const [deleting, setDeleting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [message, setMessage] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{
+    urls: string[];
+    index: number;
+  } | null>(null);
 
   const photosByInsp = useMemo(() => {
     const map = new Map<string, PhotoRow[]>();
@@ -293,6 +310,21 @@ export function AlbumGrid({
 
   return (
     <div className="space-y-4">
+      <WaitOverlay
+        open={Boolean(busyId)}
+        message="請稍候，系統處理中…"
+        detail="照片或狀態更新中，請勿關閉頁面"
+      />
+      {viewer ? (
+        <PhotoLightbox
+          urls={viewer.urls}
+          index={viewer.index}
+          onClose={() => setViewer(null)}
+          onIndexChange={(index) =>
+            setViewer((prev) => (prev ? { ...prev, index } : prev))
+          }
+        />
+      ) : null}
       {staff ? (
         <p className="rounded-lg border border-mint/30 bg-leaf/15 px-3 py-2 text-xs text-ink sm:text-sm">
           確認導師已改善後，請按
@@ -334,7 +366,7 @@ export function AlbumGrid({
               />
             </div>
             {insp.summary_blog ? (
-              <p className="text-sm leading-relaxed text-ink">
+              <p className="text-sm font-semibold leading-snug text-ink">
                 {insp.summary_blog}
               </p>
             ) : null}
@@ -347,7 +379,7 @@ export function AlbumGrid({
                 className="btn-block btn-primary btn-wide text-sm"
               >
                 {busyId === insp.inspection_id
-                  ? "處理中…"
+                  ? "請稍候…"
                   : "確認已改善成功（照片蓋章）"}
               </button>
             ) : null}
@@ -398,9 +430,13 @@ export function AlbumGrid({
             ) : null}
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {photos.map((item) => {
+              {photos.map((item, photoIdx) => {
                 const key = selKey(insp.inspection_id, item.item_id);
                 const checked = selected.has(key);
+                const caption = photoCaption(item);
+                const dayUrls = photos
+                  .map((p) => p.photo_url)
+                  .filter(Boolean);
                 return (
                   <figure
                     key={item.item_id}
@@ -414,19 +450,44 @@ export function AlbumGrid({
                   >
                     <div className="relative">
                       {item.photo_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={item.photo_url}
-                          alt={item.note}
-                          className={`aspect-[4/3] w-full object-cover ${
-                            improved ? "opacity-90" : ""
-                          }`}
-                        />
+                        <button
+                          type="button"
+                          className="block w-full text-left"
+                          onClick={() =>
+                            setViewer({
+                              urls: dayUrls,
+                              index: Math.max(
+                                0,
+                                dayUrls.indexOf(item.photo_url),
+                              ),
+                            })
+                          }
+                          aria-label={`放大查看照片 ${photoIdx + 1}`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.photo_url}
+                            alt={
+                              caption ||
+                              item.category ||
+                              `照片 ${photoIdx + 1}`
+                            }
+                            className={`aspect-[4/3] w-full object-cover ${
+                              improved ? "opacity-90" : ""
+                            }`}
+                          />
+                          <span className="pointer-events-none absolute right-1.5 top-1.5 z-[5] rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            放大
+                          </span>
+                        </button>
                       ) : (
                         <div className="flex aspect-[4/3] items-center justify-center bg-paper text-xs text-muted">
                           無照片
                         </div>
                       )}
+                      <span className="absolute bottom-1.5 left-1.5 z-10 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white">
+                        {photoIdx + 1}/{photos.length}
+                      </span>
                       {improved && item.photo_url ? <ImprovedStamp /> : null}
                       {isAdmin && item.photo_url ? (
                         <>
@@ -438,7 +499,7 @@ export function AlbumGrid({
                                 toggleSelect(insp.inspection_id, item.item_id)
                               }
                               className="h-4 w-4 accent-coral"
-                              aria-label={`選取 ${item.category}`}
+                              aria-label={`選取照片 ${photoIdx + 1}`}
                             />
                           </label>
                           <button
@@ -452,10 +513,11 @@ export function AlbumGrid({
                         </>
                       ) : null}
                     </div>
-                    <figcaption className="space-y-0.5 p-2 text-[11px]">
-                      <p className="font-semibold text-ink">{item.category}</p>
-                      <p className="line-clamp-2 text-muted">{item.note}</p>
-                    </figcaption>
+                    {caption ? (
+                      <figcaption className="px-2 py-1.5 text-[11px] leading-snug text-muted">
+                        {caption}
+                      </figcaption>
+                    ) : null}
                   </figure>
                 );
               })}

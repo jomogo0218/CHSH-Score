@@ -30,7 +30,7 @@ export function deficiencyCountOf(insp: InspectionDoc): number {
 }
 
 export function formatDeficiency(count: number): string {
-  return count === 0 ? "無缺失" : `缺失 ${count} 次`;
+  return count === 0 ? "無提醒" : `提醒 ${count} 次`;
 }
 
 function canonicalClassId(classId: string): string {

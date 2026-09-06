@@ -3,18 +3,73 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  subscribeLunchReports,
   updateLunchReportStatus,
   upsertLunchMenu,
 } from "@/lib/firebase/firestore";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
-import { emitLunchPendingCount } from "@/lib/live/lunch-events";
+import { subscribeLunchHub } from "@/lib/live/lunch-hub";
 import {
   LUNCH_KIND_LABEL,
   parseDishesText,
   todayRocString,
 } from "@/lib/lunch/menus";
 import type { LunchReportDoc, LunchReportStatus } from "@/lib/types";
+import { WaitOverlay } from "@/components/WaitOverlay";
+
+function portionLabel(p?: string) {
+  if (p === "too_little") return "不足";
+  if (p === "too_much") return "過多";
+  if (p === "ok") return "剛好";
+  return p || "";
+}
+
+function csvEscape(v: string) {
+  if (/[",\n\r]/.test(v)) return `"${v.replace(/"/g, '""')}"`;
+  return v;
+}
+
+function exportMeetingCsv(rows: LunchReportDoc[]) {
+  const header = [
+    "時間",
+    "類型",
+    "班級",
+    "菜單日",
+    "菜色",
+    "星等",
+    "份量",
+    "內容",
+    "狀態",
+    "編號",
+  ];
+  const lines = [
+    header.join(","),
+    ...rows.map((row) =>
+      [
+        new Date(row.created_at).toLocaleString("zh-TW"),
+        LUNCH_KIND_LABEL[row.kind] || row.kind,
+        row.class_name,
+        row.menu_date || "",
+        row.dish || (row.dishes ?? []).join("、"),
+        row.rating != null ? String(row.rating) : "",
+        portionLabel(row.portion),
+        row.comment || row.reason || "",
+        row.status,
+        row.report_id,
+      ]
+        .map((c) => csvEscape(String(c)))
+        .join(","),
+    ),
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], {
+    type: "text/csv;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `午餐回報_${todayRocString().replace(/\//g, "")}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export function LunchInboxClient() {
   const [rows, setRows] = useState<LunchReportDoc[]>([]);
@@ -27,17 +82,13 @@ export function LunchInboxClient() {
 
   useEffect(() => {
     if (!isFirebaseConfigured()) return;
-    return subscribeLunchReports(setRows);
+    return subscribeLunchHub(setRows);
   }, []);
 
   const pending = useMemo(
     () => rows.filter((r) => r.status === "pending").length,
     [rows],
   );
-
-  useEffect(() => {
-    emitLunchPendingCount(pending);
-  }, [pending]);
 
   const visible = useMemo(() => {
     if (filter === "all") return rows;
@@ -77,13 +128,19 @@ export function LunchInboxClient() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
+      <WaitOverlay
+        open={Boolean(busyId) || menuBusy}
+        message="請稍候，系統處理中…"
+        detail="回報狀態或菜單更新中"
+      />
       <header className="space-y-1">
         <p className="text-xs font-bold tracking-wide text-muted">組長工具</p>
         <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold text-ink">
-          午餐收件
+          午餐回報
         </h1>
         <p className="text-sm text-muted">
-          待處理 {pending} 筆 ·{" "}
+          各班口味／份量／食安回報會集中在此，方便開會整理。待處理{" "}
+          {pending} 筆 ·{" "}
           <Link href="/lunch" className="text-mint underline">
             回佈告欄
           </Link>
@@ -120,7 +177,7 @@ export function LunchInboxClient() {
         </form>
       </section>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => setFilter("pending")}
@@ -134,6 +191,14 @@ export function LunchInboxClient() {
           className={`btn-block px-3 py-1.5 text-sm ${filter === "all" ? "btn-primary" : ""}`}
         >
           全部
+        </button>
+        <button
+          type="button"
+          onClick={() => exportMeetingCsv(filter === "all" ? rows : visible)}
+          disabled={visible.length === 0 && rows.length === 0}
+          className="btn-block px-3 py-1.5 text-sm disabled:opacity-40"
+        >
+          匯出 CSV（開會整理）
         </button>
       </div>
 
@@ -168,7 +233,9 @@ export function LunchInboxClient() {
                 <p className="text-xs text-muted">{row.rating} 星</p>
               ) : null}
               {row.portion ? (
-                <p className="text-xs text-muted">份量：{row.portion}</p>
+                <p className="text-xs text-muted">
+                  份量：{portionLabel(row.portion)}
+                </p>
               ) : null}
               {row.leftover ? (
                 <p className="text-xs text-muted">剩食：{row.leftover}</p>

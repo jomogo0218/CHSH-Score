@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LiveBoard } from "@/components/LiveBoard";
 import { FETCH_TTL_MS, setCached, withTtlCache } from "@/lib/cache/ttl";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
-import { fetchLatestInspections } from "@/lib/firebase/firestore";
+import {
+  fetchInspectionIdsWithFixPhotos,
+  fetchLatestInspections,
+} from "@/lib/firebase/firestore";
 import { getLocalInspections } from "@/lib/local/store";
 import { onInspectionUpdate } from "@/lib/live/inspection-events";
 import { useLiveFeedSubscription } from "@/lib/mqtt/useLiveFeed";
@@ -45,6 +48,7 @@ export function BoardClient() {
   const [items, setItems] = useState<InspectionDoc[]>(() =>
     isFirebaseConfigured() ? [] : getLatestFeed(),
   );
+  const [fixReportedIds, setFixReportedIds] = useState<string[]>([]);
 
   useLiveFeedSubscription((payload) => {
     const doc = liveToInspection(payload);
@@ -83,7 +87,13 @@ export function BoardClient() {
     }
 
     void load();
-    const onFocus = () => void load();
+    let lastFocusAt = 0;
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusAt < 8_000) return;
+      lastFocusAt = now;
+      void load();
+    };
     window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
@@ -101,5 +111,37 @@ export function BoardClient() {
     });
   }, []);
 
-  return <LiveBoard items={items} />;
+  const openIdsKey = useMemo(
+    () =>
+      items
+        .filter((i) => i.status !== "fixed")
+        .map((i) => i.inspection_id)
+        .sort()
+        .join("|"),
+    [items],
+  );
+
+  useEffect(() => {
+    if (!isFirebaseConfigured() || !openIdsKey) {
+      setFixReportedIds([]);
+      return;
+    }
+    const ids = openIdsKey.split("|").filter(Boolean);
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void fetchInspectionIdsWithFixPhotos(ids)
+        .then((found) => {
+          if (!cancelled) setFixReportedIds(found);
+        })
+        .catch(() => {
+          if (!cancelled) setFixReportedIds([]);
+        });
+    }, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [openIdsKey]);
+
+  return <LiveBoard items={items} fixReportedIds={fixReportedIds} />;
 }

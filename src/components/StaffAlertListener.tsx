@@ -3,11 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { subscribeAuth } from "@/lib/firebase/auth";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
-import {
-  fetchUserProfile,
-  subscribeSupplyRequests,
-} from "@/lib/firebase/firestore";
-import { emitSupplyPendingCount, onSupplyUpdate } from "@/lib/live/supply-events";
+import { fetchUserProfile } from "@/lib/firebase/firestore";
+import { subscribeSupplyHub } from "@/lib/live/supply-hub";
+import { onSupplyUpdate } from "@/lib/live/supply-events";
 import {
   notifyStaffSupply,
   readStaffNotifyEnabled,
@@ -37,28 +35,22 @@ export function StaffAlertListener() {
     if (!watch) return;
 
     function applyRows(rows: SupplyRequestDoc[]) {
-      const pending = rows.filter((row) => row.status === "pending");
-      emitSupplyPendingCount(pending.length);
       if (!readyRef.current) {
         for (const row of rows) seenRef.current.add(row.request_id);
         readyRef.current = true;
         return;
       }
-      for (const row of pending) {
+      for (const row of rows) {
+        if (row.status !== "pending") continue;
         if (seenRef.current.has(row.request_id)) continue;
         seenRef.current.add(row.request_id);
         notifyStaffSupply(row);
       }
     }
 
-    let unsub: (() => void) | undefined;
-    if (isFirebaseConfigured()) {
-      try {
-        unsub = subscribeSupplyRequests(applyRows);
-      } catch {
-        // ignore
-      }
-    }
+    const unsub = isFirebaseConfigured()
+      ? subscribeSupplyHub(applyRows)
+      : undefined;
     const stop = onSupplyUpdate((row) => {
       if (row.status !== "pending" || seenRef.current.has(row.request_id)) return;
       seenRef.current.add(row.request_id);

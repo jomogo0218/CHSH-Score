@@ -7,6 +7,7 @@ import { CLASS_ROSTER, SUMMARY_PRESETS } from "@/lib/constants";
 import { BurstCamera } from "@/components/BurstCamera";
 import { ConfirmImprovedPanel } from "@/components/ConfirmImprovedPanel";
 import { CopyLineButton } from "@/components/CopyLineButton";
+import { WaitOverlay } from "@/components/WaitOverlay";
 import { invalidateCache } from "@/lib/cache/ttl";
 import {
   getFirebaseAuth,
@@ -103,7 +104,7 @@ function buildPublishCategories(items: ItemState[]) {
       category: c.category,
       score_deduction: DEFICIENCY_SCORE,
       scored: true,
-      note: c.note || `${c.category}巡察佐證`,
+      note: c.note || "",
       photo_urls: c.photos.map((p) => p.url),
     }));
 }
@@ -120,6 +121,11 @@ export function InspectForm({ classId }: { classId?: string }) {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false);
+  const [waitMessage, setWaitMessage] = useState("請稍候，系統處理中…");
+  const [waitDetail, setWaitDetail] = useState("請勿關閉或重新整理頁面");
+  const [waitProgress, setWaitProgress] = useState<number | undefined>(
+    undefined,
+  );
   const [message, setMessage] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserDoc | null | undefined>(undefined);
@@ -247,6 +253,9 @@ export function InspectForm({ classId }: { classId?: string }) {
       .find((i) => i.itemId === itemId)
       ?.photos.find((p) => p.id === photoId);
     if (target?.queueId) void deleteJob(target.queueId);
+    if (target?.url?.startsWith("blob:")) {
+      URL.revokeObjectURL(target.url);
+    }
     setItems((prev) =>
       prev.map((i) =>
         i.itemId === itemId
@@ -254,6 +263,32 @@ export function InspectForm({ classId }: { classId?: string }) {
           : i,
       ),
     );
+  }
+
+  function beginWait(
+    message: string,
+    detail: string,
+    progress?: number,
+  ) {
+    setWaitMessage(message);
+    setWaitDetail(detail);
+    setWaitProgress(progress);
+    setBusy(true);
+  }
+
+  function updateWait(
+    message: string,
+    detail: string,
+    progress?: number,
+  ) {
+    setWaitMessage(message);
+    setWaitDetail(detail);
+    setWaitProgress(progress);
+  }
+
+  function endWait() {
+    setBusy(false);
+    setWaitProgress(undefined);
   }
 
   function clearPhotoInputs() {
@@ -296,7 +331,7 @@ export function InspectForm({ classId }: { classId?: string }) {
             return {
               ...i,
               photos: [...i.photos, entry],
-              note: i.note || `${i.category}巡察佐證`,
+              note: i.note || "",
             };
           }),
         );
@@ -342,7 +377,7 @@ export function InspectForm({ classId }: { classId?: string }) {
             return {
               ...i,
               photos: [...i.photos, entry],
-              note: i.note || `${i.category}巡察佐證`,
+              note: i.note || "",
             };
           }),
         );
@@ -371,11 +406,25 @@ export function InspectForm({ classId }: { classId?: string }) {
     }
 
     const files = [...fileList].slice(0, room);
-    setBusy(true);
+    beginWait(
+      `上傳照片 1／${files.length}`,
+      "壓縮並上傳中，請勿關閉頁面",
+      0,
+    );
     setMessage(null);
     try {
-      for (const file of files) {
-        await ingestPhoto(file, activeItemId, false);
+      for (let i = 0; i < files.length; i++) {
+        updateWait(
+          `上傳照片 ${i + 1}／${files.length}`,
+          "壓縮並上傳中，請勿關閉頁面",
+          Math.round((i / files.length) * 100),
+        );
+        await ingestPhoto(files[i], activeItemId, false);
+        updateWait(
+          `上傳照片 ${i + 1}／${files.length}`,
+          "壓縮並上傳中，請勿關閉頁面",
+          Math.round(((i + 1) / files.length) * 100),
+        );
       }
       setMessage(
         `${item.category} 已加 ${files.length} 張（共 ${item.photos.length + files.length} 張）。`,
@@ -383,7 +432,7 @@ export function InspectForm({ classId }: { classId?: string }) {
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "上傳失敗");
     } finally {
-      setBusy(false);
+      endWait();
       setActiveItemId(null);
       clearPhotoInputs();
     }
@@ -405,7 +454,7 @@ export function InspectForm({ classId }: { classId?: string }) {
       return;
     }
     if (photoCount === 0) {
-      setMessage("請至少拍一張照片再發布（有照片即記缺失，每項每天最多１次）。");
+      setMessage("請至少拍一張照片再發布（有照片即記提醒，每項每天最多１次）。");
       return;
     }
 
@@ -454,8 +503,11 @@ export function InspectForm({ classId }: { classId?: string }) {
     let publishItems = items;
     const pendingPhotos = items.flatMap((i) => i.photos.filter((p) => p.pending));
     if (pendingPhotos.length > 0) {
-      setBusy(true);
-      setMessage("正在上傳離線暫存照片…");
+      beginWait(
+        `上傳暫存照片（${pendingPhotos.length} 張）`,
+        "離線照片補傳中，請勿關閉頁面",
+        8,
+      );
       const flushed = await flushOfflineQueue();
       publishItems = items.map((item) => ({
         ...item,
@@ -475,13 +527,18 @@ export function InspectForm({ classId }: { classId?: string }) {
         publishItems.some((i) => i.photos.some((p) => p.pending)) ||
         (typeof navigator !== "undefined" && !navigator.onLine)
       ) {
-        setBusy(false);
+        endWait();
         setMessage("還有照片在離線佇列，請連上網後再發布。");
         return;
       }
+      updateWait("暫存照片已上傳", "接著寫入班級相簿", 35);
     }
 
-    setBusy(true);
+    beginWait(
+      publishMode === "append" ? "正在追加照片…" : "正在寫入班級相簿…",
+      "發布中，請勿關閉頁面",
+      pendingPhotos.length > 0 ? 45 : 15,
+    );
     setLineText(null);
     setMessage(
       publishMode === "append"
@@ -504,6 +561,12 @@ export function InspectForm({ classId }: { classId?: string }) {
 
       let inspection: InspectionDoc;
       let wroteCloud = false;
+
+      updateWait(
+        publishMode === "append" ? "寫入雲端（追加）…" : "寫入雲端…",
+        "請勿關閉頁面",
+        60,
+      );
 
       if (isFirebaseConfigured() && auth?.currentUser) {
         inspection = await publishInspection({
@@ -566,6 +629,7 @@ export function InspectForm({ classId }: { classId?: string }) {
         setExistingToday(inspection);
       }
 
+      updateWait("更新看板快取…", "請勿關閉頁面", 78);
       invalidateCache(`class:${classId}`);
       invalidateCache("hall:");
       invalidateCache("board:");
@@ -577,6 +641,7 @@ export function InspectForm({ classId }: { classId?: string }) {
         inspection.status === "pending_fix" &&
         (publishMode !== "append" || newPenalty)
       ) {
+        updateWait("發送通知…", "請勿關閉頁面", 90);
         pushNotify({
           type: "inspection",
           classId,
@@ -591,6 +656,8 @@ export function InspectForm({ classId }: { classId?: string }) {
             .slice(0, 10),
         });
       }
+
+      updateWait("完成", "即將關閉", 100);
 
       // 追加後清空本次已上傳照片，方便繼續巡下一區
       if (publishMode === "append") {
@@ -641,18 +708,24 @@ export function InspectForm({ classId }: { classId?: string }) {
         setMessage(err instanceof Error ? err.message : "發布失敗");
       }
     } finally {
-      setBusy(false);
+      endWait();
     }
   }
 
   return (
     <div className="space-y-3 sm:space-y-4">
+      <WaitOverlay
+        open={busy}
+        message={waitMessage}
+        detail={waitDetail}
+        progress={waitProgress}
+      />
       <section className="panel p-3 sm:p-4">
         <h1 className="font-[family-name:var(--font-display)] text-xl font-bold text-mint sm:text-2xl">
           巡察拍照
         </h1>
         <p className="mt-1 text-sm text-muted">
-          有照片即記缺失，每項每天最多 1 次；導師當日改善並確認後不再重複計次。
+          有照片即記提醒，每項每天最多 1 次；導師當日改善並確認後不再重複計次。
         </p>
         <p
           className={`mt-2 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm ${
@@ -707,7 +780,7 @@ export function InspectForm({ classId }: { classId?: string }) {
               <p className="font-[family-name:var(--font-display)] text-2xl font-bold text-mint">
                 {deficiencyCount}
               </p>
-              <p className="text-[11px] text-muted">本次缺失項</p>
+              <p className="text-[11px] text-muted">本次提醒項</p>
             </div>
           </div>
         ) : (
@@ -732,7 +805,7 @@ export function InspectForm({ classId }: { classId?: string }) {
           <section className="panel p-3 sm:p-4">
             <h2 className="mb-2 text-sm font-semibold text-ink">巡察項目</h2>
             <p className="mb-3 text-[11px] text-muted">
-              逐項拍照即可，不需手動扣分；同一項目今天已記過缺失的，再拍只會追加照片。
+              逐項拍照即可，不需手動扣分；同一項目今天已記過提醒的，再拍只會追加照片。
             </p>
 
             <div className="space-y-3">
@@ -967,7 +1040,7 @@ export function InspectForm({ classId }: { classId?: string }) {
                 className="btn-block btn-primary px-4 py-2 text-sm"
               >
                 {busy
-                  ? "處理中…"
+                  ? "請稍候…"
                   : existingToday
                     ? `追加發布（保留舊照片）`
                     : `發布（${formatDeficiency(deficiencyCount)}）`}

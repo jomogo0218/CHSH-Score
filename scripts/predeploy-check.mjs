@@ -65,10 +65,12 @@ function assertSource(file, needles, label) {
   const feed = readFileSync(resolve(root, "src/components/HallFeed.tsx"), "utf8");
   if (hall.includes("今日優良") || feed.includes("今日優良") || hall.includes("TopBoard")) {
     fail("source.no-今日優良", "仍殘留今日優良／TopBoard");
-  } else if (!hall.includes("RememberClassPanel")) {
-    fail("source.remember-panel-hall", "環境頁未接 RememberClassPanel");
+  } else if (!hall.includes("HallSummary") && !hall.includes("待改善班")) {
+    fail("source.hall-overview", "大廳缺少全校摘要");
+  } else if (!hall.includes("usePinnedClass")) {
+    fail("source.hall-class-pin", "環境頁未接班級釘選");
   } else {
-    pass("source.no-今日優良+remember-panel");
+    pass("source.no-今日優良+hall-overview");
   }
 }
 
@@ -76,13 +78,13 @@ assertSource(
   "src/components/lunch/LunchBoard.tsx",
   [
     "rememberClassFromReport",
-    "RememberClassPanel",
-    "findTodayMenuIndex(menus)",
-    'openReport(kind.id)',
+    "findTodayDateIndex",
+    "listMenuDates",
+    "isNoServiceDate",
     "口味",
     "份量",
-    "剩食",
     "食安",
+    "午餐即時回報",
   ],
   "source.lunch-board",
 );
@@ -93,12 +95,19 @@ assertSource(
     resolve(root, "src/components/lunch/LunchBoard.tsx"),
     "utf8",
   );
-  const bad =
-    lunch.includes("overflow-x-auto px-3 pb-2") &&
-    lunch.includes("toneActive");
-  // toneActive may still be in REPORT_KINDS const - check for pill switcher UI
   if (lunch.includes("flex gap-1 overflow-x-auto")) {
     fail("source.lunch-no-extra-tabs", "回報面板仍有上方橫向選單");
+  } else if (lunch.includes('id: "leftover"') && lunch.includes("剩食")) {
+    // REPORT_KINDS 不應再有剩食入口
+    const kindsBlock = lunch.slice(
+      lunch.indexOf("REPORT_KINDS"),
+      lunch.indexOf("function notifyLunch"),
+    );
+    if (kindsBlock.includes("leftover")) {
+      fail("source.lunch-no-leftover-btn", "回報種類仍含剩食按鈕");
+    } else {
+      pass("source.lunch-no-extra-tabs");
+    }
   } else {
     pass("source.lunch-no-extra-tabs");
   }
@@ -106,7 +115,7 @@ assertSource(
 
 assertSource(
   "src/components/SupplyClient.tsx",
-  ["rememberClassFromReport", "RememberClassPanel"],
+  ["rememberClassFromReport", "掃具申請留言", "SWEEP_TOOL_ITEM"],
   "source.supply",
 );
 assertSource(
@@ -124,10 +133,14 @@ assertSource(
 for (const [file, img] of [
   ["src/components/RecycleGuide.tsx", "recycle.jpg"],
   ["src/components/SupplyClient.tsx", "supply.jpg"],
-  ["src/components/lunch/LunchBoard.tsx", "lunch.jpg"],
 ]) {
   assertSource(file, [img, "PageHero"], `source.hero.${img}`);
 }
+assertSource(
+  "src/components/lunch/LunchBoard.tsx",
+  ["grid-cols-2", "MealSection", "中餐", "晚餐"],
+  "source.lunch-dual-meal",
+);
 
 // assets exist
 for (const img of ["classroom.jpg", "recycle.jpg", "supply.jpg", "lunch.jpg"]) {

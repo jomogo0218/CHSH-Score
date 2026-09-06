@@ -202,6 +202,33 @@ export async function fetchComments(
   );
 }
 
+/** 哪些巡察已有導師改善拍照（reply_photo_url） */
+export async function fetchInspectionIdsWithFixPhotos(
+  inspectionIds: string[],
+): Promise<string[]> {
+  if (!isFirebaseConfigured()) return [];
+  const ids = [...new Set(inspectionIds.map((id) => id.trim()).filter(Boolean))];
+  if (ids.length === 0) return [];
+  const db = requireDb();
+  const found = new Set<string>();
+  for (let i = 0; i < ids.length; i += 30) {
+    const chunk = ids.slice(i, i + 30);
+    const q = query(
+      collection(db, "comments"),
+      where("inspection_id", "in", chunk),
+      limit(120),
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      const data = d.data() as { inspection_id?: string; reply_photo_url?: string };
+      if (String(data.reply_photo_url ?? "").trim()) {
+        found.add(String(data.inspection_id ?? ""));
+      }
+    }
+  }
+  return [...found].filter(Boolean);
+}
+
 export async function fetchUserProfile(uid: string): Promise<UserDoc | null> {
   const db = requireDb();
   const snap = await getDoc(doc(db, "users", uid));
@@ -419,9 +446,7 @@ export async function publishInspection(
         inspection_id: inspectionId,
         category: cat.category,
         score_deduction: i === 0 && applyPenalty ? cat.score_deduction : 0,
-        note: multi
-          ? `${cat.note || cat.category}（${i + 1}/${urls.length}）`
-          : cat.note,
+        note: multi ? `${i + 1}/${urls.length}` : (cat.note || ""),
         photo_url: urls[i],
         photo_timestamp: stamp,
       });
@@ -730,7 +755,7 @@ export async function updateSupplyRequestStatus(
   });
 }
 
-const LUNCH_MENUS_LIMIT = 90;
+const LUNCH_MENUS_LIMIT = 200;
 const LUNCH_REPORTS_LIMIT = 80;
 
 function mapLunchMenu(id: string, data: DocumentData): LunchMenuDoc {
@@ -741,6 +766,9 @@ function mapLunchMenu(id: string, data: DocumentData): LunchMenuDoc {
     dishes: Array.isArray(data.dishes)
       ? data.dishes.map((d: unknown) => String(d))
       : [],
+    methods: Array.isArray(data.methods)
+      ? data.methods.map((m: unknown) => String(m))
+      : undefined,
     nutrition: data.nutrition,
   };
 }
@@ -773,17 +801,23 @@ export async function upsertLunchMenu(input: {
   date: string;
   type?: LunchMealType;
   dishes: string[];
+  methods?: string[];
   nutrition?: LunchMenuDoc["nutrition"];
 }): Promise<LunchMenuDoc> {
   const db = requireDb();
   const date = input.date.trim();
   const dishes = input.dishes.map((d) => d.trim()).filter(Boolean);
+  const methods = (input.methods ?? [])
+    .map((m) => String(m).trim())
+    .slice(0, dishes.length);
+  while (methods.length < dishes.length) methods.push("");
   const type = input.type ?? "Lunch";
   const id = `${date.replace(/[/.\s]+/g, "_")}_${type}`;
   const payload = {
     date,
     type,
     dishes,
+    methods,
     ...(input.nutrition ? { nutrition: input.nutrition } : {}),
   };
   await setDoc(doc(db, "menus", id), payload, { merge: true });

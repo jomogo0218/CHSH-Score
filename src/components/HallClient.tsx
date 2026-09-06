@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ClassDirectory } from "@/components/ClassDirectory";
 import { HallFeed, RankBoard, WeeklyBoard } from "@/components/HallFeed";
 import { MyClassCard } from "@/components/MyClassCard";
@@ -15,7 +15,10 @@ import {
 import { getLocalInspections } from "@/lib/local/store";
 import { onInspectionUpdate } from "@/lib/live/inspection-events";
 import { useLiveFeedSubscription } from "@/lib/mqtt/useLiveFeed";
-import { TEACHER_ZONE_LABEL, TEACHER_ZONE_TAGLINE } from "@/lib/constants";
+import {
+  HALL_PAGE_TITLE,
+  TEACHER_ZONE_TAGLINE,
+} from "@/lib/constants";
 import { allClasses, getDemoClass, getLatestFeed } from "@/lib/seed/demo-data";
 import {
   deficiencyCountOf,
@@ -24,6 +27,9 @@ import {
   weeklyDeficiencyByClass,
 } from "@/lib/scoring/deficiency";
 import {
+  isInTaiwanWeek,
+  isFixOverdue,
+  toTaiwanIsoDate,
   taiwanMonthEnd,
   taiwanMonthStart,
   taiwanSemesterEnd,
@@ -63,6 +69,49 @@ function liveToInspection(payload: LiveFeedPayload): InspectionDoc {
   };
 }
 
+function HallSummary({ feed }: { feed: InspectionDoc[] }) {
+  const stats = useMemo(() => {
+    const pending = feed.filter((i) => i.status === "pending_fix");
+    const pendingClasses = new Set(pending.map((i) => i.class_id)).size;
+    const overdue = pending.filter((i) =>
+      isFixOverdue(i.date, i.status),
+    ).length;
+    const weekFixed = feed.filter((i) => {
+      if (i.status !== "fixed") return false;
+      const iso =
+        toTaiwanIsoDate(i.date) ??
+        (i.date.includes("-") ? i.date.slice(0, 10) : null) ??
+        i.created_at.slice(0, 10);
+      return isInTaiwanWeek(iso);
+    }).length;
+    return { pendingClasses, overdue, weekFixed };
+  }, [feed]);
+
+  const cells = [
+    { label: "待改善班", value: stats.pendingClasses, tone: "text-coral" },
+    { label: "逾時件", value: stats.overdue, tone: "text-coral" },
+    { label: "本週已銷案", value: stats.weekFixed, tone: "text-mint" },
+  ] as const;
+
+  return (
+    <section className="panel grid grid-cols-3 gap-1 p-1.5 animate-rise">
+      {cells.map((c) => (
+        <div
+          key={c.label}
+          className="rounded-lg bg-paper/90 px-2 py-2 text-center ring-1 ring-line"
+        >
+          <p
+            className={`font-[family-name:var(--font-display)] text-xl font-bold leading-none sm:text-2xl ${c.tone}`}
+          >
+            {c.value}
+          </p>
+          <p className="mt-1 text-[10px] font-bold text-muted">{c.label}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function HallClient() {
   const [feed, setFeed] = useState<InspectionDoc[]>(() =>
     isFirebaseConfigured() ? [] : getLatestFeed(),
@@ -78,13 +127,17 @@ export function HallClient() {
     const doc = liveToInspection(payload);
     setFeed((prev) => {
       const next = mergeFeed([doc], [], prev);
-      setCached(`hall:since:${semesterStart}`, next.slice(0, SEMESTER_INSPECTIONS_LIMIT), FETCH_TTL_MS);
+      setCached(
+        `hall:since:${semesterStart}`,
+        next.slice(0, SEMESTER_INSPECTIONS_LIMIT),
+        FETCH_TTL_MS,
+      );
       return next;
     });
     const name =
       getDemoClass(payload.class_id)?.class_name ?? payload.class_id;
     const n = payload.deficiency_count ?? deficiencyCountOf(doc);
-    setLiveHint(`即時更新：${name} ${n === 0 ? "無缺失" : `缺失 ${n} 次`}`);
+    setLiveHint(`即時更新：${name} ${n === 0 ? "無提醒" : `提醒 ${n} 次`}`);
     setSource("mqtt");
   });
 
@@ -92,7 +145,11 @@ export function HallClient() {
     return onInspectionUpdate((doc) => {
       setFeed((prev) => {
         const next = mergeFeed([doc], [], prev);
-        setCached(`hall:since:${semesterStart}`, next.slice(0, SEMESTER_INSPECTIONS_LIMIT), FETCH_TTL_MS);
+        setCached(
+          `hall:since:${semesterStart}`,
+          next.slice(0, SEMESTER_INSPECTIONS_LIMIT),
+          FETCH_TTL_MS,
+        );
         return next;
       });
     });
@@ -110,7 +167,8 @@ export function HallClient() {
         try {
           const result = await withTtlCache(
             `hall:since:${semesterStart}`,
-            () => fetchInspectionsSince(semesterStart, SEMESTER_INSPECTIONS_LIMIT),
+            () =>
+              fetchInspectionsSince(semesterStart, SEMESTER_INSPECTIONS_LIMIT),
             FETCH_TTL_MS,
           );
           remote = result.data;
@@ -120,7 +178,6 @@ export function HallClient() {
         }
       }
       if (cancelled) return;
-      // 正式 Firebase 環境永不混入 demo，避免假缺失／假累計
       const demo =
         !configured && remote.length === 0 && local.length === 0
           ? getLatestFeed()
@@ -135,7 +192,13 @@ export function HallClient() {
     }
 
     void load();
-    const onFocus = () => void load();
+    let lastFocusAt = 0;
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusAt < 8_000) return;
+      lastFocusAt = now;
+      void load();
+    };
     window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
@@ -152,61 +215,81 @@ export function HallClient() {
   const weekLabel = `${taiwanWeekStart().replaceAll("-", "/")}～${taiwanWeekEnd().replaceAll("-", "/")}`;
   const monthLabel = `${taiwanMonthStart().replaceAll("-", "/")}～${taiwanMonthEnd().replaceAll("-", "/")}`;
   const semesterLabel = `${taiwanSemesterStart().replaceAll("-", "/")}～${taiwanSemesterEnd().replaceAll("-", "/")}`;
+  const hasRanks =
+    weekRows.length > 0 || monthRows.length > 0 || semesterRows.length > 0;
 
   return (
-    <div className="space-y-2.5 sm:space-y-3">
+    <div className="space-y-2 sm:space-y-2.5">
       <SetupStatusBanner />
-      <div
-        className="atelier-hero h-20 overflow-hidden rounded-[0.75rem] bg-cover bg-center shadow-sm sm:h-24"
-        style={{ backgroundImage: "url(/themes/atelier/classroom.jpg)" }}
-        aria-hidden
-      />
-      <section className="animate-rise space-y-1">
-        <h1 className="font-[family-name:var(--font-display)] text-2xl font-extrabold leading-tight text-ink sm:text-3xl">
-          {TEACHER_ZONE_LABEL}
-        </h1>
-        <p className="text-base text-muted">{TEACHER_ZONE_TAGLINE}</p>
-      </section>
 
-      {pinnedClassId ? <MyClassCard classId={pinnedClassId} inspections={feed} /> : null}
-      {weekRows.length || monthRows.length || semesterRows.length ? (
-        <details className="panel animate-rise p-3 sm:p-4">
-          <summary className="cursor-pointer list-none font-[family-name:var(--font-display)] text-lg font-bold text-mint [&::-webkit-details-marker]:hidden">
-            累計缺失
-            <span className="ml-2 text-xs font-normal text-muted">點開看</span>
-          </summary>
-          <p className="mt-2 text-[11px] text-muted">
-            同一班同一天只算一次；已銷案的不重複計入。
-          </p>
-          <div className="mt-3 space-y-4">
-            <WeeklyBoard
-              rows={weekRows}
-              weekLabel={weekLabel}
-              highlightClassId={pinnedClassId}
-            />
-            <RankBoard
-              title="本月累計缺失"
-              hint={`${monthLabel} · 缺失多的在前`}
-              rows={monthRows}
-              highlightClassId={pinnedClassId}
-            />
-            <RankBoard
-              title="本學期累計缺失"
-              hint={`${semesterLabel}（上學期 8–1 月／下學期 2–7 月）`}
-              rows={semesterRows}
-              highlightClassId={pinnedClassId}
-            />
-          </div>
-        </details>
-      ) : null}
-      <HallFeed items={openFeed.slice(0, 12)} highlightClassId={pinnedClassId} />
-      {pinnedClassId ? (
-        <p className="text-center text-sm text-muted">
-          要換班請點右上角「選班」。
+      <header className="animate-rise px-0.5">
+        <h1 className="font-[family-name:var(--font-display)] text-xl font-extrabold leading-tight text-ink sm:text-2xl">
+          {HALL_PAGE_TITLE}
+        </h1>
+        <p className="mt-0.5 text-xs text-muted">
+          {TEACHER_ZONE_TAGLINE}
+          {liveHint ? ` · ${liveHint}` : ""}
+          {source ? ` · ${source}` : ""}
         </p>
-      ) : (
-        <ClassDirectory classes={allClasses} highlightClassId={pinnedClassId} />
-      )}
+      </header>
+
+      <HallSummary feed={feed} />
+
+      <HallFeed
+        items={openFeed.slice(0, 24)}
+        highlightClassId={pinnedClassId}
+      />
+
+      {hasRanks ? (
+        <section className="panel animate-rise space-y-3 p-2.5 sm:p-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-[family-name:var(--font-display)] text-base font-bold text-mint">
+              累計提醒
+            </h2>
+            <span className="text-[11px] text-muted">同班同日只算一次</span>
+          </div>
+          <WeeklyBoard
+            rows={weekRows}
+            weekLabel={weekLabel}
+            highlightClassId={pinnedClassId}
+            limit={5}
+          />
+          <RankBoard
+            title="本月累計提醒"
+            hint={`${monthLabel} · 提醒多的在前`}
+            rows={monthRows}
+            highlightClassId={pinnedClassId}
+            limit={5}
+          />
+          <RankBoard
+            title="本學期累計提醒"
+            hint={`${semesterLabel}（上 8–1／下 2–7）`}
+            rows={semesterRows}
+            highlightClassId={pinnedClassId}
+            limit={5}
+          />
+        </section>
+      ) : null}
+
+      <details className="panel animate-rise p-2.5 sm:p-3" open={!pinnedClassId}>
+        <summary className="cursor-pointer list-none font-[family-name:var(--font-display)] text-base font-bold text-mint [&::-webkit-details-marker]:hidden">
+          全校班級
+          <span className="ml-2 text-[11px] font-normal text-muted">
+            點班查看詳情
+          </span>
+        </summary>
+        <div className="mt-2">
+          <ClassDirectory
+            classes={allClasses}
+            highlightClassId={pinnedClassId}
+            compact
+          />
+        </div>
+      </details>
+
+      {pinnedClassId ? (
+        <MyClassCard classId={pinnedClassId} inspections={feed} />
+      ) : null}
     </div>
   );
 }

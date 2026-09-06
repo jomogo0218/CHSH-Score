@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { M_PLUS_Rounded_1c, Noto_Sans_TC } from "next/font/google";
 import { ClassAlertListener } from "@/components/ClassAlertListener";
 import { StaffAlertListener } from "@/components/StaffAlertListener";
 import { LunchPendingListener } from "@/components/LunchPendingListener";
 import { ScreenDeficiencyGlow } from "@/components/ScreenDeficiencyGlow";
-import { ClickSound } from "@/components/ClickSound";
 import { OfflineSync } from "@/components/OfflineSync";
 import { PwaRegister } from "@/components/PwaRegister";
+import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SITE_NAME, SITE_SHORT_NAME, SITE_TAGLINE } from "@/lib/constants";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme/themes";
@@ -48,7 +49,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#2f5d4c",
+  themeColor: "#2b6ea8",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -62,20 +63,18 @@ export default function RootLayout({
   return (
     <html
       lang="zh-Hant"
-      data-theme="atelier"
+      data-theme="sky"
       suppressHydrationWarning
       className={`${display.variable} ${body.variable} h-full`}
     >
-      <head>
-        {/* 進頁前套用風格；勿用 next/script children（React 19 會警告且客戶端不執行） */}
-        <script
+      <body className="min-h-full antialiased">
+        {/* React 19：勿放原生 <script>；beforeInteractive 由 Next 注入初始 HTML */}
+        <Script
           id="chsh-theme"
+          strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }}
         />
-      </head>
-      <body className="min-h-full antialiased">
         <PwaRegister />
-        <ClickSound />
         <ClassAlertListener />
         <StaffAlertListener />
         <LunchPendingListener />
@@ -84,8 +83,9 @@ export default function RootLayout({
         <OfflineSync />
         <main className="site-shell py-2 sm:py-3">{children}</main>
         <footer className="site-shell pb-4 pt-1 text-center text-xs text-muted">
-          {SITE_NAME} · 可加入主畫面使用
+          {SITE_NAME}
         </footer>
+        <PwaInstallPrompt />
       </body>
     </html>
   );

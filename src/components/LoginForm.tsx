@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isFirebaseConfigured, loginAsAdmin } from "@/lib/firebase/auth";
 import { SetupStatusBanner } from "@/components/SetupStatusBanner";
+import { WaitOverlay } from "@/components/WaitOverlay";
 
 type Status = "idle" | "loading" | "success" | "error";
 
@@ -84,6 +85,11 @@ export function LoginForm() {
 
   return (
     <div className="mx-auto max-w-md space-y-4">
+      <WaitOverlay
+        open={status === "loading"}
+        message="請稍候，正在登入…"
+        detail="連線 Firebase 中，請勿關閉頁面"
+      />
       <SetupStatusBanner />
       <form onSubmit={onSubmit} className="panel space-y-3 p-4">
         <h1 className="font-[family-name:var(--font-display)] text-xl font-bold text-mint">

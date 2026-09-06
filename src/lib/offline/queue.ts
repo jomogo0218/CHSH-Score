@@ -45,6 +45,9 @@ export type FixReportJob = {
 
 export type OfflineJob = InspectPhotoJob | FixReportJob;
 
+const MAX_ATTEMPTS = 5;
+let flushing = false;
+
 function emitChange() {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(OFFLINE_EVENT));
@@ -203,29 +206,41 @@ export async function flushOfflineQueue(): Promise<{
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return { ok: 0, fail: 0, uploaded: {} };
   }
-  const jobs = await listJobs();
-  let ok = 0;
-  let fail = 0;
-  const uploaded: Record<string, string> = {};
-  for (const job of jobs) {
-    try {
-      if (job.type === "inspect-photo") {
-        uploaded[job.photoId] = await flushInspectPhoto(job);
-      } else {
-        await flushFixReport(job);
+  if (flushing) {
+    return { ok: 0, fail: 0, uploaded: {} };
+  }
+  flushing = true;
+  try {
+    const jobs = await listJobs();
+    let ok = 0;
+    let fail = 0;
+    const uploaded: Record<string, string> = {};
+    for (const job of jobs) {
+      if (job.attempts >= MAX_ATTEMPTS) {
+        fail += 1;
+        continue;
       }
-      ok += 1;
-    } catch (err) {
-      fail += 1;
-      job.attempts += 1;
-      job.lastError = err instanceof Error ? err.message : "同步失敗";
       try {
-        await patchJob(job);
-      } catch {
-        // ignore
+        if (job.type === "inspect-photo") {
+          uploaded[job.photoId] = await flushInspectPhoto(job);
+        } else {
+          await flushFixReport(job);
+        }
+        ok += 1;
+      } catch (err) {
+        fail += 1;
+        job.attempts += 1;
+        job.lastError = err instanceof Error ? err.message : "同步失敗";
+        try {
+          await patchJob(job);
+        } catch {
+          // ignore
+        }
       }
     }
+    if (ok || fail) emitChange();
+    return { ok, fail, uploaded };
+  } finally {
+    flushing = false;
   }
-  if (ok || fail) emitChange();
-  return { ok, fail, uploaded };
 }

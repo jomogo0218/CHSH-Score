@@ -15,8 +15,8 @@ export const THEME_IDS = [
 export type ThemeId = (typeof THEME_IDS)[number];
 
 export const THEME_STORAGE_KEY = "chsh-theme";
-/** 未選過風格時的預設：畫報 */
-export const DEFAULT_THEME_ID: ThemeId = "atelier";
+/** 未選過風格時的預設：天藍 */
+export const DEFAULT_THEME_ID: ThemeId = "sky";
 
 export const THEMES: ReadonlyArray<{
   id: ThemeId;

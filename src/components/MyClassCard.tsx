@@ -13,6 +13,7 @@ import {
 } from "@/lib/time/taiwan";
 import type { InspectionDoc } from "@/lib/types";
 
+/** 單列捷徑：有釘班才顯示，不佔首屏大塊 */
 export function MyClassCard({
   classId,
   inspections,
@@ -23,38 +24,34 @@ export function MyClassCard({
   const href = `/classes/${resolveClassId(classId) ?? classId}`;
   const mine = inspections.filter((i) => sameClass(i.class_id, classId));
   const pending = mine.find((i) => i.status === "pending_fix");
-  const latest = mine[0];
   const overdue = pending
     ? isFixOverdue(pending.date, pending.status)
     : false;
-  const count = pending ? deficiencyCountOf(pending) : latest ? deficiencyCountOf(latest) : 0;
+  const count = pending ? deficiencyCountOf(pending) : 0;
 
   return (
-    <section
-      className={`panel animate-rise p-3 sm:p-4 ${
+    <Link
+      href={href}
+      className={`panel animate-rise flex items-center justify-between gap-2 px-3 py-2 ${
         pending ? "alert-box" : "mine-box"
       }`}
     >
-      <p className="text-xs font-semibold text-mint">我的班 · 看缺失與回報改善</p>
-      <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="font-[family-name:var(--font-display)] text-xl font-bold text-ink">
-            {displayClassName(classId)}
-          </h2>
+      <div className="min-w-0">
+        <p className="text-[10px] font-bold tracking-wide text-mint">本班捷徑</p>
+        <p className="truncate text-sm font-bold text-ink">
+          {displayClassName(classId)}
           {pending ? (
-            <p className="text-sm text-coral">
-              {overdue ? "已逾時 · " : ""}
+            <span className={`ml-1.5 font-semibold ${overdue ? "text-coral" : "text-muted"}`}>
+              · {overdue ? "已逾時 · " : ""}
               {formatDeficiency(count)}
-              {` · 請於 ${formatFixDeadlineLabel(pending.date)} 前回報`}
-            </p>
+              {` · ${formatFixDeadlineLabel(pending.date)}前`}
+            </span>
           ) : (
-            <p className="text-sm text-muted">目前沒有待改善</p>
+            <span className="ml-1.5 font-normal text-muted">· 目前無待改善</span>
           )}
-        </div>
-        <Link href={href} className="btn-block btn-primary px-3 py-2 text-sm">
-          進入本班
-        </Link>
+        </p>
       </div>
-    </section>
+      <span className="shrink-0 text-xs font-bold text-mint">進入 →</span>
+    </Link>
   );
 }

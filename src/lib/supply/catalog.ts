@@ -16,7 +16,16 @@ export const SUPPLY_ITEMS = [
   },
 ] as const;
 
-export type SupplyItemId = (typeof SUPPLY_ITEMS)[number]["id"];
+/** 掃具不走數量勾選，改以留言申請 */
+export const SWEEP_TOOL_ITEM = {
+  id: "sweep-tools",
+  label: "掃具",
+  hint: "損壞／遺失請留言申請",
+} as const;
+
+export type SupplyItemId =
+  | (typeof SUPPLY_ITEMS)[number]["id"]
+  | typeof SWEEP_TOOL_ITEM.id;
 
 export const SUPPLY_STATUS_LABELS = {
   pending: "待處理",
@@ -26,5 +35,6 @@ export const SUPPLY_STATUS_LABELS = {
 } as const;
 
 export function supplyItemById(id: string) {
+  if (id === SWEEP_TOOL_ITEM.id) return SWEEP_TOOL_ITEM;
   return SUPPLY_ITEMS.find((item) => item.id === id) ?? null;
 }

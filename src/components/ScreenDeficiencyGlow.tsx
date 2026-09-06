@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePinnedClass } from "@/lib/class-pin/use-pinned-class";
 import { sameClass } from "@/lib/class-pin/storage";
 import { resolveClassId } from "@/lib/classes/resolve-id";
@@ -24,6 +24,7 @@ function hasPendingFix(list: InspectionDoc[], classId: string) {
 export function ScreenDeficiencyGlow() {
   const { classId: pinnedClassId } = usePinnedClass();
   const [active, setActive] = useState(false);
+  const lastRemoteAt = useRef(0);
 
   useLiveFeedSubscription((payload) => {
     if (!pinnedClassId || !sameClass(payload.class_id, pinnedClassId)) return;
@@ -35,7 +36,7 @@ export function ScreenDeficiencyGlow() {
   useEffect(() => {
     let cancelled = false;
 
-    async function refresh() {
+    async function refresh(opts?: { forceRemote?: boolean }) {
       const classId = pinnedClassId
         ? (resolveClassId(pinnedClassId) ?? pinnedClassId)
         : null;
@@ -45,13 +46,23 @@ export function ScreenDeficiencyGlow() {
       }
 
       const local = getLocalInspectionsByClass(classId);
+      const localPending = hasPendingFix(local, classId);
+      if (localPending && !cancelled) setActive(true);
+
+      const now = Date.now();
+      const allowRemote =
+        Boolean(opts?.forceRemote) || now - lastRemoteAt.current >= 8_000;
+      if (!allowRemote || !isFirebaseConfigured()) {
+        if (!cancelled && !localPending) setActive(false);
+        return;
+      }
+      lastRemoteAt.current = now;
+
       let remote: InspectionDoc[] = [];
-      if (isFirebaseConfigured()) {
-        try {
-          remote = await fetchInspectionsByClass(classId, 8);
-        } catch {
-          // ignore
-        }
+      try {
+        remote = await fetchInspectionsByClass(classId, 8);
+      } catch {
+        // ignore
       }
 
       const map = new Map<string, InspectionDoc>();
@@ -61,7 +72,7 @@ export function ScreenDeficiencyGlow() {
       if (!cancelled) setActive(hasPendingFix([...map.values()], classId));
     }
 
-    void refresh();
+    void refresh({ forceRemote: true });
 
     const unsubInsp = onInspectionUpdate((insp) => {
       if (!pinnedClassId || !sameClass(insp.class_id, pinnedClassId)) return;
@@ -69,20 +80,21 @@ export function ScreenDeficiencyGlow() {
         setActive(true);
         return;
       }
-      void refresh();
+      void refresh({ forceRemote: true });
     });
 
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
+    const onFocus = () => void refresh();
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", onFocus);
 
     return () => {
       cancelled = true;
       unsubInsp();
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", onFocus);
     };
   }, [pinnedClassId]);
 

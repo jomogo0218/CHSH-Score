@@ -21,10 +21,10 @@ export function buildFixLineText(input: {
 }) {
   const url = classPageUrl(input.classId);
   if (input.deficiencyCount <= 0) {
-    return `【嘉華體衛組】${input.className} 今日巡察無缺失。\n${url}`;
+    return `【嘉華體衛組】${input.className} 今日巡察無提醒。\n${url}`;
   }
   const due = input.deadlineLabel ? `請於${input.deadlineLabel}前回報改善。` : "請盡快回報改善。";
-  return `【嘉華體衛組】${input.className} 有缺失（${input.deficiencyCount} 次），${due}\n${url}`;
+  return `【嘉華體衛組】${input.className} 有提醒（${input.deficiencyCount} 次），${due}\n${url}`;
 }
 
 export function lineShareHref(text: string) {

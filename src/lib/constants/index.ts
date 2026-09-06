@@ -2,14 +2,14 @@ import type { InspectionStatus, UserRole } from "@/lib/types";
 
 export const SITE_NAME = "嘉華體衛組環境評分";
 export const SITE_SHORT_NAME = "環境評分";
-export const SITE_TAGLINE = "巡察佐證 · 改善回報 · 缺失統計";
-export const TEACHER_ZONE_LABEL = "大廳";
-export const TEACHER_ZONE_TAGLINE =
-  "看本班有沒有缺失（紅框提醒）。先選班記住，即可拍照回報改善。";
+export const SITE_TAGLINE = "巡察佐證 · 改善回報 · 提醒統計";
+export const TEACHER_ZONE_LABEL = "環境";
+export const TEACHER_ZONE_TAGLINE = "全校待改善、逾時與累計提醒一目了然";
+export const HALL_PAGE_TITLE = "全校環境";
 export const SITE_ORIGIN = "https://chsh-score.vercel.app";
 
-/** 站內午餐佈告 */
-export const LUNCH_LABEL = "午餐";
+/** 站內菜單佈告（中餐／晚餐） */
+export const LUNCH_LABEL = "菜單";
 export const LUNCH_INBOX_PATH = "/lunch/inbox";
 
 /** 高中班級德目（忠孝仁愛信） */

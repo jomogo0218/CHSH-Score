@@ -1,29 +1,33 @@
 import type { ClassDoc } from "@/lib/types";
 
-export function ClassBanner({ classDoc }: { classDoc: ClassDoc }) {
+export function ClassBanner({
+  classDoc,
+  needsFix = false,
+}: {
+  classDoc: ClassDoc;
+  /** 有待改善時班名後顯示紅字閃爍 */
+  needsFix?: boolean;
+}) {
   return (
-    <section className="panel overflow-hidden">
+    <section className="panel flex items-center gap-2.5 px-2.5 py-2">
       <div
-        className="class-banner-art relative h-28 bg-cover bg-center sm:h-36"
-        style={{ backgroundImage: `url(${classDoc.banner_url})` }}
-      >
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
-        <div className="absolute bottom-2.5 left-3 flex items-end gap-3">
-          <div
-            className="class-avatar-art h-12 w-12 shrink-0 rounded-xl border-2 border-white bg-cover bg-center shadow sm:h-14 sm:w-14"
-            style={{ backgroundImage: `url(${classDoc.avatar_url})` }}
-            aria-hidden
-          />
-          <div className="pb-0.5 text-white">
-            <h1 className="font-[family-name:var(--font-display)] text-xl font-bold drop-shadow sm:text-2xl">
-              {classDoc.class_name}
-            </h1>
-            <p className="text-xs text-white/90">
-              導師 {classDoc.homeroom_teacher}
-              {classDoc.motto ? ` · ${classDoc.motto}` : ""}
-            </p>
-          </div>
-        </div>
+        className="class-avatar-art h-10 w-10 shrink-0 rounded-lg border border-line bg-cover bg-center bg-panel"
+        style={{ backgroundImage: `url(${classDoc.avatar_url})` }}
+        aria-hidden
+      />
+      <div className="min-w-0 flex-1">
+        <h1 className="flex flex-wrap items-baseline gap-x-1 gap-y-0 font-[family-name:var(--font-display)] text-lg font-extrabold leading-tight sm:text-xl">
+          <span className="text-ink">{classDoc.class_name}</span>
+          {needsFix ? (
+            <span className="blink-please-fix text-[15px] font-extrabold text-[#dc2626] sm:text-lg">
+              (請改善)
+            </span>
+          ) : null}
+        </h1>
+        <p className="mt-0.5 truncate text-xs text-muted">
+          導師 {classDoc.homeroom_teacher}
+          {classDoc.motto ? ` · ${classDoc.motto}` : ""}
+        </p>
       </div>
     </section>
   );

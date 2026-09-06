@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TEACHER_ZONE_LABEL } from "@/lib/constants";
 import { AlbumGrid } from "@/components/AlbumGrid";
 import { CaseHistory } from "@/components/CaseHistory";
@@ -103,66 +103,118 @@ export function ClassSiteClient({ classDoc }: { classDoc: ClassDoc }) {
   const todayIsFixedOnly =
     todayInsp?.status === "fixed" && albumInspections.length === 0;
 
+  const reloadGen = useRef(0);
+  const lastFocusReloadAt = useRef(0);
+
   const reload = useCallback(async () => {
+    const gen = ++reloadGen.current;
     const demo = getInspectionsForClass(classId);
     const local = getLocalInspectionsByClass(classId);
+    const localComments = getLocalCommentsByClass(classId);
+    const configured = isFirebaseConfigured();
+
+    function mergeInspections(remote: InspectionDoc[] = []) {
+      const hasReal = remote.length > 0 || local.length > 0;
+      const seed = !configured && !hasReal ? demo : [];
+      const map = new Map<string, InspectionDoc>();
+      for (const item of [...seed, ...local, ...remote]) {
+        map.set(item.inspection_id, item);
+      }
+      return [...map.values()]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, CLASS_INSPECTIONS_LIMIT);
+    }
+
+    function localItemsFor(insp: InspectionDoc, hasReal: boolean) {
+      const localItems = getLocalItems(insp.inspection_id);
+      if (localItems.length) return localItems;
+      if (hasReal) return getLocalItems(insp.inspection_id);
+      return getItemsForInspection(insp.inspection_id);
+    }
+
+    // 先畫本機／種子，避免切進班級頁空白卡頓
+    const early = mergeInspections([]);
+    const earlyHasReal = local.length > 0;
+    const earlyItems: Record<string, InspectionItemDoc[]> = {};
+    for (const insp of early) {
+      earlyItems[insp.inspection_id] = localItemsFor(insp, earlyHasReal);
+    }
+    if (gen === reloadGen.current) {
+      setInspections(early);
+      setItemsByInspection(earlyItems);
+      setComments(
+        [...localComments].sort((a, b) =>
+          b.created_at.localeCompare(a.created_at),
+        ),
+      );
+    }
+
     let remote: InspectionDoc[] = [];
-    if (isFirebaseConfigured()) {
+    if (configured) {
       try {
         remote = await fetchInspectionsByClass(classId, CLASS_INSPECTIONS_LIMIT);
       } catch {
         // ignore
       }
     }
+    if (gen !== reloadGen.current) return;
 
-    const configured = isFirebaseConfigured();
     const hasReal = remote.length > 0 || local.length > 0;
-    const seed = !configured && !hasReal ? demo : [];
-
-    const map = new Map<string, InspectionDoc>();
-    for (const item of [...seed, ...local, ...remote]) {
-      map.set(item.inspection_id, item);
-    }
-    const merged = [...map.values()]
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, CLASS_INSPECTIONS_LIMIT);
-
+    const merged = mergeInspections(remote);
     const itemsMap: Record<string, InspectionItemDoc[]> = {};
-    const allComments: CommentDoc[] = [];
-    const localComments = getLocalCommentsByClass(classId);
-    allComments.push(...localComments);
+    const allComments: CommentDoc[] = [...localComments];
 
     const preloadOrder = [
       ...merged.filter((i) => i.status !== "fixed"),
       ...merged.filter((i) => i.status === "fixed"),
     ];
 
-    for (let i = 0; i < preloadOrder.length; i++) {
-      const insp = preloadOrder[i];
-      let items = hasReal
-        ? getLocalItems(insp.inspection_id)
-        : getItemsForInspection(insp.inspection_id);
-      const localItems = getLocalItems(insp.inspection_id);
-      if (localItems.length) items = localItems;
-
-      const shouldFetchRemote =
-        isFirebaseConfigured() &&
-        (insp.status !== "fixed" || i < DETAIL_FETCH_LIMIT);
-      if (shouldFetchRemote) {
-        try {
-          const remoteItems = await fetchInspectionItems(insp.inspection_id);
-          if (remoteItems.length) items = remoteItems;
-
-          const remoteComments = await fetchComments(insp.inspection_id);
-          allComments.push(...remoteComments);
-        } catch {
-          // ignore
-        }
-      } else if (!hasReal) {
+    // 先填本機詳情，畫面可先看
+    for (const insp of preloadOrder) {
+      itemsMap[insp.inspection_id] = localItemsFor(insp, hasReal);
+      if (!hasReal) {
         allComments.push(...getCommentsForInspection(insp.inspection_id));
       }
-      itemsMap[insp.inspection_id] = items;
     }
+    if (gen === reloadGen.current) {
+      setInspections(merged);
+      setItemsByInspection({ ...itemsMap });
+    }
+
+    // 雲端詳情平行抓（每批 3 筆），縮短總等待
+    const remoteTargets = preloadOrder
+      .map((insp, i) => ({ insp, i }))
+      .filter(
+        ({ insp, i }) =>
+          configured && (insp.status !== "fixed" || i < DETAIL_FETCH_LIMIT),
+      );
+
+    const chunkSize = 3;
+    for (let start = 0; start < remoteTargets.length; start += chunkSize) {
+      if (gen !== reloadGen.current) return;
+      const chunk = remoteTargets.slice(start, start + chunkSize);
+      await Promise.all(
+        chunk.map(async ({ insp }) => {
+          try {
+            const [remoteItems, remoteComments] = await Promise.all([
+              fetchInspectionItems(insp.inspection_id),
+              fetchComments(insp.inspection_id),
+            ]);
+            if (remoteItems.length) {
+              itemsMap[insp.inspection_id] = remoteItems;
+            }
+            allComments.push(...remoteComments);
+          } catch {
+            // ignore
+          }
+        }),
+      );
+      if (gen === reloadGen.current) {
+        setItemsByInspection({ ...itemsMap });
+      }
+    }
+
+    if (gen !== reloadGen.current) return;
 
     const commentMap = new Map<string, CommentDoc>();
     for (const c of allComments) commentMap.set(c.comment_id, c);
@@ -177,13 +229,20 @@ export function ClassSiteClient({ classDoc }: { classDoc: ClassDoc }) {
 
   useEffect(() => {
     void reload();
-    const onFocus = () => void reload();
+    const maybeReload = () => {
+      const now = Date.now();
+      if (now - lastFocusReloadAt.current < 8_000) return;
+      lastFocusReloadAt.current = now;
+      void reload();
+    };
+    const onFocus = () => maybeReload();
     const onVisible = () => {
-      if (document.visibilityState === "visible") void reload();
+      if (document.visibilityState === "visible") maybeReload();
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      reloadGen.current += 1;
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -212,28 +271,32 @@ export function ClassSiteClient({ classDoc }: { classDoc: ClassDoc }) {
   }, [classId]);
 
   return (
-    <div className="space-y-3 sm:space-y-4">
-      <p className="text-xs text-muted">
-        <Link href="/" className="hover:text-mint">
-          {TEACHER_ZONE_LABEL}
-        </Link>
-        <span className="mx-1.5">/</span>
-        {classDoc.class_name}
-      </p>
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-[11px] text-muted">
+          <Link href="/" className="hover:text-mint">
+            {TEACHER_ZONE_LABEL}
+          </Link>
+          <span className="mx-1">/</span>
+          {classDoc.class_name}
+        </p>
+      </div>
 
-      <ClassBanner classDoc={classDoc} />
+      <ClassBanner classDoc={classDoc} needsFix={needsReport} />
       <PinClassBar classId={classId} />
 
-      <details className={`panel px-3 py-2.5 sm:px-4 ${weeklyTotal > 0 || monthlyTotal > 0 ? "alert-box" : ""}`}>
+      <details
+        className={`panel px-2.5 py-2 ${weeklyTotal > 0 || monthlyTotal > 0 ? "alert-box" : ""}`}
+      >
         <summary className="cursor-pointer list-none text-sm text-ink [&::-webkit-details-marker]:hidden">
           本週累計缺失{" "}
-          <span className="font-[family-name:var(--font-display)] text-xl font-bold text-mint">
+          <span className="font-[family-name:var(--font-display)] text-lg font-bold text-mint">
             {weeklyTotal}
           </span>{" "}
           次
-          <span className="ml-2 text-xs font-normal text-muted">點開查看</span>
+          <span className="ml-1.5 text-[11px] font-normal text-muted">點開</span>
         </summary>
-        <div className="mt-2 space-y-1">
+        <div className="mt-1.5 space-y-0.5">
           <p className="text-[11px] text-muted">{weekLabel}（週一至週日）</p>
           <p className="text-xs text-muted">
             本月 {monthlyTotal} 次 · 本學期 {semesterTotal} 次
@@ -245,42 +308,48 @@ export function ClassSiteClient({ classDoc }: { classDoc: ClassDoc }) {
       </details>
 
       {!hasDemoProfile && inspections.length === 0 ? (
-        <p className="rounded-lg border border-line bg-paper/80 px-3 py-2 text-sm text-muted">
+        <p className="rounded-lg border border-line bg-paper/80 px-2.5 py-1.5 text-sm text-muted">
           此班尚無巡察紀錄。
         </p>
       ) : null}
 
       {todayIsFixedOnly ? (
-        <p className="rounded-lg border border-mint/30 bg-leaf/10 px-3 py-2 text-sm text-ink">
+        <p className="rounded-lg border border-mint/30 bg-leaf/10 px-2.5 py-1.5 text-sm text-ink">
           今日巡察已標為「已銷案」，照片在下方「歷史」區（已自動展開）。
         </p>
       ) : null}
 
       <section
-        className={`panel p-3 sm:p-4 ${needsReport ? "alert-box" : ""}`}
+        className={`panel p-2.5 sm:p-3 ${needsReport ? "alert-box" : ""}`}
       >
-        <h2 className="mb-1 font-[family-name:var(--font-display)] text-lg font-bold text-mint">
-          {needsReport ? "待改善" : "巡察相簿"}
-        </h2>
-        {latestPending ? (
-          <p className={`mb-3 text-xs ${overdue ? "font-semibold text-coral" : "text-muted"}`}>
-            {overdue ? "已逾時 · " : ""}
-            請於 {formatFixDeadlineLabel(latestPending.date)} 前拍照回報
-          </p>
-        ) : albumInspections.length > 0 ? (
-          <p className="mb-3 text-xs text-muted">
-            今日巡察已發布，照片如下（無缺失也會保留至銷案）。
-          </p>
-        ) : inspections.length > 0 ? (
-          <p className="mb-3 text-xs text-muted">
-            若剛發布卻看不到，請按「重新整理」；已銷案請看下方歷史。
-          </p>
-        ) : null}
-        <div className="mb-2 flex justify-end">
+        <div className="mb-2 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="font-[family-name:var(--font-display)] text-base font-bold text-mint">
+              {needsReport ? "待改善" : "巡察相簿"}
+            </h2>
+            {latestPending ? (
+              <p
+                className={`mt-0.5 text-[11px] leading-snug ${
+                  overdue ? "font-semibold text-coral" : "text-muted"
+                }`}
+              >
+                {overdue ? "已逾時 · " : ""}
+                請於 {formatFixDeadlineLabel(latestPending.date)} 前拍照回報
+              </p>
+            ) : albumInspections.length > 0 ? (
+              <p className="mt-0.5 text-[11px] text-muted">
+                今日巡察已發布（無缺失也會保留至銷案）
+              </p>
+            ) : inspections.length > 0 ? (
+              <p className="mt-0.5 text-[11px] text-muted">
+                看不到請按重新整理；已銷案看下方歷史
+              </p>
+            ) : null}
+          </div>
           <button
             type="button"
             onClick={() => void reload()}
-            className="btn-block px-2.5 py-1 text-xs"
+            className="btn-block shrink-0 px-2 py-1 text-[11px]"
           >
             重新整理
           </button>
@@ -308,13 +377,13 @@ export function ClassSiteClient({ classDoc }: { classDoc: ClassDoc }) {
           }}
         />
         {needsReport ? (
-          <div className="mt-3 space-y-2">
+          <div className="mt-2 space-y-2">
             {comments.some(
               (c) =>
                 c.author_role === "teacher" &&
                 pendingInspections.some((p) => p.inspection_id === c.inspection_id),
             ) ? (
-              <p className="rounded-lg bg-leaf/15 px-3 py-2 text-xs text-mint">
+              <p className="rounded-lg bg-leaf/15 px-2.5 py-1.5 text-xs text-mint">
                 已回報改善，等待組長確認後會蓋「已改善」章。
               </p>
             ) : null}
@@ -329,14 +398,14 @@ export function ClassSiteClient({ classDoc }: { classDoc: ClassDoc }) {
       </section>
 
       <details
-        className="panel p-3 sm:p-4"
+        className="panel p-2.5 sm:p-3"
         open={todayIsFixedOnly || undefined}
       >
-        <summary className="cursor-pointer list-none font-[family-name:var(--font-display)] text-lg font-bold text-mint [&::-webkit-details-marker]:hidden">
+        <summary className="cursor-pointer list-none font-[family-name:var(--font-display)] text-base font-bold text-mint [&::-webkit-details-marker]:hidden">
           歷史{historyCount ? `（${historyCount}）` : ""}
-          <span className="ml-2 text-xs font-normal text-muted">點開查看</span>
+          <span className="ml-1.5 text-[11px] font-normal text-muted">點開</span>
         </summary>
-        <div className="mt-3">
+        <div className="mt-2">
           <CaseHistory
             inspections={inspections}
             classId={classId}
@@ -360,7 +429,7 @@ export function ClassSiteClient({ classDoc }: { classDoc: ClassDoc }) {
         </div>
       </details>
 
-      <p className="px-1 text-center text-xs text-muted">
+      <p className="px-1 pb-1 text-center text-[11px] text-muted">
         <Link href="/recycle" className="text-mint underline">
           資源回收分類
         </Link>

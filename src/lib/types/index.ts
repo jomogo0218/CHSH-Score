@@ -109,6 +109,8 @@ export interface LunchMenuDoc {
   date: string;
   type: LunchMealType;
   dishes: string[];
+  /** 與 dishes 同序的烹調方式（炸／炒／滷／煮…） */
+  methods?: string[];
   nutrition?: {
     calories?: number;
     protein?: number;

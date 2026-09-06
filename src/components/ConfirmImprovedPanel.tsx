@@ -16,6 +16,7 @@ import {
   markLocalInspectionFixed,
 } from "@/lib/local/store";
 import type { InspectionDoc } from "@/lib/types";
+import { WaitOverlay } from "@/components/WaitOverlay";
 
 /**
  * 巡察帳號／班級頁共用：列出尚未蓋章的巡察，一鍵確認已改善成功。
@@ -126,6 +127,11 @@ export function ConfirmImprovedPanel({
 
   return (
     <Wrapper className={wrapperClass}>
+      <WaitOverlay
+        open={Boolean(busyId)}
+        message="請稍候，系統處理中…"
+        detail="確認改善狀態更新中"
+      />
       <div>
         <h2 className="text-sm font-semibold text-ink">審查改善結果</h2>
         <p className="mt-0.5 text-xs text-muted">
@@ -169,7 +175,7 @@ export function ConfirmImprovedPanel({
                 className="btn-block btn-primary btn-wide text-sm"
               >
                 {busyId === insp.inspection_id
-                  ? "處理中…"
+                  ? "請稍候…"
                   : "確認已改善成功（照片蓋章）"}
               </button>
             </li>

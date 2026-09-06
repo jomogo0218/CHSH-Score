@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { StatusBadge } from "@/components/StatusBadge";
+import { WaitOverlay } from "@/components/WaitOverlay";
 import { useIsAdmin } from "@/lib/auth/use-is-admin";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
 import {
@@ -72,6 +74,9 @@ export function CaseHistory({
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{ urls: string[]; index: number } | null>(
+    null,
+  );
   const [details, setDetails] = useState<Record<string, DetailCache>>(() => {
     const seed: Record<string, DetailCache> = {};
     for (const insp of history) {
@@ -384,6 +389,21 @@ export function CaseHistory({
 
   return (
     <div className="space-y-3">
+      <WaitOverlay
+        open={Boolean(busyId)}
+        message="請稍候，系統處理中…"
+        detail="紀錄處理中，請勿關閉頁面"
+      />
+      {viewer ? (
+        <PhotoLightbox
+          urls={viewer.urls}
+          index={viewer.index}
+          onClose={() => setViewer(null)}
+          onIndexChange={(index) =>
+            setViewer((prev) => (prev ? { ...prev, index } : prev))
+          }
+        />
+      ) : null}
       {compact ? null : (
         <p className="rounded-lg border border-mint/25 bg-leaf/10 px-3 py-2 text-xs text-ink sm:text-sm">
           已改善案件會永久保留。點選日期即可展開當日照片與回報。
@@ -525,12 +545,33 @@ export function CaseHistory({
                             >
                               <div className="relative">
                                 {item.photo_url ? (
-                                  // eslint-disable-next-line @next/next/no-img-element
-                                  <img
-                                    src={item.photo_url}
-                                    alt={item.note || item.category}
-                                    className="aspect-[4/3] w-full object-cover opacity-90"
-                                  />
+                                  <button
+                                    type="button"
+                                    className="block w-full"
+                                    onClick={() => {
+                                      const urls = detail.items
+                                        .map((x) => x.photo_url)
+                                        .filter(Boolean);
+                                      setViewer({
+                                        urls,
+                                        index: Math.max(
+                                          0,
+                                          urls.indexOf(item.photo_url),
+                                        ),
+                                      });
+                                    }}
+                                    aria-label="放大查看照片"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={item.photo_url}
+                                      alt={item.note || item.category}
+                                      className="aspect-[4/3] w-full object-cover opacity-90"
+                                    />
+                                    <span className="pointer-events-none absolute right-1.5 top-1.5 z-[5] rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                      放大
+                                    </span>
+                                  </button>
                                 ) : (
                                   <div className="flex aspect-[4/3] items-center justify-center bg-paper text-xs text-muted">
                                     無照片
@@ -577,14 +618,18 @@ export function CaseHistory({
                                   </>
                                 ) : null}
                               </div>
-                              <figcaption className="space-y-0.5 p-2 text-[11px]">
-                                <p className="font-semibold text-ink">
-                                  {item.category}
-                                </p>
-                                <p className="line-clamp-2 text-muted">
-                                  {item.note}
-                                </p>
-                              </figcaption>
+                              {item.note &&
+                              !/巡察佐證/.test(item.note) &&
+                              !/^\d+\s*\/\s*\d+$/.test(item.note.trim()) &&
+                              item.note.trim() !== (item.category ?? "").trim() &&
+                              !(
+                                item.category &&
+                                item.note.startsWith(item.category)
+                              ) ? (
+                                <figcaption className="px-2 py-1.5 text-[11px] leading-snug text-muted">
+                                  <p className="line-clamp-2">{item.note}</p>
+                                </figcaption>
+                              ) : null}
                             </figure>
                           );
                         })}
@@ -614,12 +659,27 @@ export function CaseHistory({
                           </div>
                           <p className="text-sm leading-relaxed">{c.content}</p>
                           {c.reply_photo_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={c.reply_photo_url}
-                              alt="改善佐證"
-                              className="mt-2 max-h-40 rounded-md object-cover"
-                            />
+                            <button
+                              type="button"
+                              className="mt-2 block"
+                              onClick={() =>
+                                setViewer({
+                                  urls: [c.reply_photo_url!],
+                                  index: 0,
+                                })
+                              }
+                              aria-label="放大改善佐證"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={c.reply_photo_url}
+                                alt="改善佐證"
+                                className="max-h-40 rounded-md object-cover"
+                              />
+                              <span className="mt-1 block text-xs font-semibold text-mint">
+                                點擊放大
+                              </span>
+                            </button>
                           ) : null}
                           {isAdmin ? (
                             <button

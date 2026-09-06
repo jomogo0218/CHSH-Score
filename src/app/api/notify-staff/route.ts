@@ -48,6 +48,9 @@ type Body = {
   date?: string;
   kind?: string;
   dish?: string;
+  dishes?: unknown;
+  menuDate?: string;
+  reportId?: string;
 };
 
 function validClass(id: string) {
@@ -244,16 +247,26 @@ export async function POST(request: NextRequest) {
         String(body.className ?? "").trim() ||
         (validClass(classIdRaw) ? displayClassName(classIdRaw) : "未填班級");
       const dish = String(body.dish ?? "").trim().slice(0, 80);
+      const dishes = Array.isArray(body.dishes)
+        ? body.dishes.map((d) => String(d).trim()).filter(Boolean).slice(0, 12)
+        : [];
+      const menuDate = String(body.menuDate ?? "").trim().slice(0, 20);
+      const reportId = String(body.reportId ?? "").trim().slice(0, 64);
       const note =
-        String(body.note ?? "").trim().slice(0, 200) || "導師午餐回報";
+        String(body.note ?? "").trim().slice(0, 280) || "導師午餐回報";
       const photoUrls = photoUrlList(body.photoUrls);
       const inbox = `${SITE_ORIGIN}/lunch/inbox`;
+      const dishLine =
+        dish ||
+        (dishes.length > 0 ? dishes.join("、") : "");
       const staffText = [
         `【嘉華午餐｜${kindLabel}】${className}`,
-        dish ? `菜色：${dish}` : null,
+        dishLine ? `菜色：${dishLine}` : null,
+        menuDate ? `菜單日：${menuDate}` : null,
         note,
         photoUrls.length ? `${photoUrls.length} 張佐證` : null,
-        inbox,
+        `回報整理（開會查閱）：${inbox}`,
+        reportId ? `紀錄編號：${reportId}` : null,
       ]
         .filter(Boolean)
         .join("\n");
@@ -267,6 +280,9 @@ export async function POST(request: NextRequest) {
             className,
             kind: kindRaw,
             dish,
+            dishes,
+            menuDate,
+            reportId,
             note,
             photoUrls,
           },
@@ -355,11 +371,18 @@ export async function POST(request: NextRequest) {
     const item = supplyItemById(itemId);
     const quantity = Math.max(1, Math.min(99, Math.floor(Number(body.quantity) || 1)));
     const applicantName = String(body.applicantName ?? "導師").trim().slice(0, 40);
+    const note = String(body.note ?? "").trim().slice(0, 200);
     if (!item) {
       return NextResponse.json({ error: "申請資料不正確" }, { status: 400 });
     }
 
-    const staffText = `【嘉華領用】${className}（${applicantName}）申請${item.label} ×${quantity}，請至學務處處理。\n${SITE_ORIGIN}/supply`;
+    const staffText = [
+      `【嘉華領用】${className}（${applicantName}）申請${item.label} ×${quantity}，請至學務處處理。`,
+      note ? `留言：${note}` : null,
+      `${SITE_ORIGIN}/supply`,
+    ]
+      .filter(Boolean)
+      .join("\n");
     return NextResponse.json(
       await deliver({
         staffText,
@@ -371,6 +394,7 @@ export async function POST(request: NextRequest) {
           itemLabel: item.label,
           quantity,
           applicantName,
+          note,
         },
       }),
     );

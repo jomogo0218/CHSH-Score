@@ -3,6 +3,7 @@
  */
 
 import { getFirebaseAuth } from "@/lib/firebase/client";
+import { fetchWithTimeout } from "@/lib/net/fetch-timeout";
 import { taiwanDateString } from "@/lib/time/taiwan";
 
 export interface UploadResult {
@@ -27,10 +28,11 @@ export async function uploadInspectionPhoto(
     headers.Authorization = `Bearer ${await user.getIdToken()}`;
   }
 
-  const res = await fetch("/api/upload-r2", {
+  const res = await fetchWithTimeout("/api/upload-r2", {
     method: "POST",
     body: formData,
     headers,
+    timeoutMs: 60_000,
   });
 
   if (!res.ok) {

@@ -36,11 +36,14 @@ export function HeaderClassRoster({
   onClose,
   context,
   onPinClass,
+  skipConfirm = false,
 }: {
   open: boolean;
   onClose: () => void;
   context: RosterContext;
   onPinClass: (classId: string) => void;
+  /** 組長巡察換班不需二次確認 */
+  skipConfirm?: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState<PendingPin | null>(null);
@@ -51,9 +54,21 @@ export function HeaderClassRoster({
     ? CLASS_ROSTER.find((c) => c.class_id === context.selectedId)
     : undefined;
 
+  function applyPin(classId: string) {
+    onPinClass(classId);
+    setPending(null);
+    onClose();
+    const next = context.afterPinPath?.(classId);
+    if (next) router.push(next);
+  }
+
   function onSelectClass(classId: string) {
     const row = CLASS_ROSTER.find((c) => c.class_id === classId);
     if (!row) return;
+    if (skipConfirm) {
+      applyPin(row.class_id);
+      return;
+    }
     setPending({
       class_id: row.class_id,
       class_name: row.class_name,
@@ -67,11 +82,17 @@ export function HeaderClassRoster({
         <div className="site-shell py-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-ink">選擇班級（全站共用）</p>
+              <p className="text-sm font-semibold text-ink">
+                {skipConfirm ? "選擇巡察班級" : "選擇班級（全站共用）"}
+              </p>
               <p className="text-[11px] text-muted">
-                {selected
-                  ? `目前：${selected.class_name}（${selected.class_id}）`
-                  : "選一次即可，大廳／午餐／領用／巡察都會帶入。"}
+                {skipConfirm
+                  ? selected
+                    ? `目前：${selected.class_name}（點班即可換）`
+                    : "點班級即可進入巡察，無需確認。"
+                  : selected
+                    ? `目前：${selected.class_name}（${selected.class_id}）`
+                    : "選一次即可，環境／午餐／領用／巡察都會帶入。"}
               </p>
             </div>
             <button
@@ -92,18 +113,12 @@ export function HeaderClassRoster({
         </div>
       </div>
 
-      {pending ? (
+      {pending && !skipConfirm ? (
         <ConfirmPinClassDialog
           className={pending.class_name}
           teacher={pending.homeroom_teacher}
           onCancel={() => setPending(null)}
-          onConfirm={() => {
-            onPinClass(pending.class_id);
-            setPending(null);
-            onClose();
-            const next = context.afterPinPath?.(pending.class_id);
-            if (next) router.push(next);
-          }}
+          onConfirm={() => applyPin(pending.class_id)}
         />
       ) : null}
     </>

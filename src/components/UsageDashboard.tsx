@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  fetchWithTimeout,
+  USAGE_FETCH_TIMEOUT_MS,
+} from "@/lib/net/fetch-timeout";
 
 type UsageMeter = {
   id: string;
@@ -113,7 +117,10 @@ export function UsageDashboard() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/usage", { cache: "no-store" });
+      const res = await fetchWithTimeout("/api/usage", {
+        cache: "no-store",
+        timeoutMs: USAGE_FETCH_TIMEOUT_MS,
+      });
       const json = (await res.json()) as UsageResponse;
       if (!res.ok) {
         throw new Error(json.error || "讀取失敗");
@@ -148,7 +155,7 @@ export function UsageDashboard() {
           disabled={busy}
           className="btn-block btn-primary px-3 py-1.5 text-sm"
         >
-          {busy ? "讀取中…" : "重新整理"}
+          {busy ? "請稍候…" : "重新整理"}
         </button>
         {data?.updatedAt ? (
           <p className="text-xs text-muted">

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { logoutAdmin, subscribeAuth } from "@/lib/firebase/auth";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
@@ -15,10 +15,8 @@ import { CLASS_ROSTER } from "@/lib/constants";
 import { usePinnedClass } from "@/lib/class-pin/use-pinned-class";
 import { onSupplyPendingCount } from "@/lib/live/supply-events";
 import { onLunchPendingCount } from "@/lib/live/lunch-events";
-import { rosterChipLabel } from "@/lib/roster/labels";
 import {
   LUNCH_LABEL,
-  SITE_NAME,
   TEACHER_ZONE_LABEL,
 } from "@/lib/constants";
 
@@ -35,8 +33,8 @@ const TEACHER_MORE: NavLink[] = [{ href: "/recycle", label: "回收" }];
 const STAFF_PRIMARY: NavLink[] = [
   { href: "/", label: TEACHER_ZONE_LABEL },
   { href: "/inspect", label: "巡察" },
-  { href: "/lunch/inbox", label: "收件" },
-  { href: "/board", label: "看板" },
+  { href: "/lunch/inbox", label: "回報" },
+  { href: "/board", label: "複查" },
 ];
 
 function classIdFromPath(pathname: string): string | null {
@@ -44,15 +42,9 @@ function classIdFromPath(pathname: string): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-function rosterButtonLabel(classId: string | undefined): string {
-  if (!classId) return "選班";
-  const row = CLASS_ROSTER.find((c) => c.class_id === classId);
-  if (!row) return "選班";
-  return rosterChipLabel(row.class_name, row.grade);
-}
-
 export function SiteHeader() {
   const pathname = usePathname() ?? "/";
+  const router = useRouter();
   const [isAdmin, setIsAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(!isFirebaseConfigured());
   const { classId: pinnedClassId, pin } = usePinnedClass();
@@ -125,6 +117,23 @@ export function SiteHeader() {
       ]
     : TEACHER_MORE;
 
+  useEffect(() => {
+    const hrefs = [
+      ...(isAdmin ? STAFF_PRIMARY : TEACHER_PRIMARY).map((l) => l.href),
+      ...(isAdmin
+        ? ["/recycle", "/supply", "/lunch", "/usage"]
+        : TEACHER_MORE.map((l) => l.href)),
+      ...(myClassId ? [`/classes/${myClassId}`] : []),
+    ];
+    for (const href of new Set(hrefs)) {
+      try {
+        router.prefetch(href);
+      } catch {
+        // ignore
+      }
+    }
+  }, [isAdmin, myClassId, router]);
+
   async function onLogout() {
     try {
       await logoutAdmin();
@@ -144,13 +153,8 @@ export function SiteHeader() {
 
   return (
     <header className="site-header sticky top-0 z-40 border-b border-line/70 bg-paper/90 backdrop-blur-md">
-      <div className="site-shell flex items-center justify-between gap-2 py-2">
-        <Link href="/" className="min-w-0 shrink">
-          <span className="block truncate font-[family-name:var(--font-display)] text-lg font-bold leading-tight tracking-wide text-mint sm:text-xl">
-            {SITE_NAME}
-          </span>
-        </Link>
-        <nav className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+      <div className="site-shell py-2">
+        <nav className="flex w-full items-stretch gap-1 sm:gap-1.5">
           {primaryLinks.map((link) => {
             const active =
               link.href === "/"
@@ -160,7 +164,8 @@ export function SiteHeader() {
               <Link
                 key={`${link.href}-${link.label}`}
                 href={link.href}
-                className={`btn-block btn-nav ${active ? "is-active" : ""}`}
+                prefetch
+                className={`btn-block btn-nav min-w-0 flex-1 px-0.5 ${active ? "is-active" : ""}`}
               >
                 {link.label}
                 {link.badge && link.badge > 0 ? ` ${link.badge}` : ""}
@@ -171,7 +176,7 @@ export function SiteHeader() {
             <button
               type="button"
               onClick={() => setRosterOpen((v) => !v)}
-              className={`btn-block btn-nav max-w-[5.5rem] truncate sm:max-w-none ${
+              className={`btn-block btn-nav min-w-0 flex-1 px-0.5 ${
                 rosterOpen ? "is-active" : ""
               }`}
               aria-expanded={rosterOpen}
@@ -181,7 +186,7 @@ export function SiteHeader() {
                   : "選擇班級"
               }
             >
-              {rosterButtonLabel(rosterClassId)}
+              選班
             </button>
           ) : null}
           <NavMoreMenu
@@ -190,6 +195,7 @@ export function SiteHeader() {
             showLogout={authReady && isAdmin}
             onLogout={() => void onLogout()}
             showLogin={authReady && !isAdmin}
+            equalWidth
           />
         </nav>
       </div>
@@ -198,6 +204,7 @@ export function SiteHeader() {
         onClose={() => setRosterOpen(false)}
         context={rosterContext}
         onPinClass={pin}
+        skipConfirm={isAdmin}
       />
     </header>
   );

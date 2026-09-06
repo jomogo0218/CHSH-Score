@@ -48,20 +48,21 @@ export async function POST(request: NextRequest) {
       process.env.NEXT_PUBLIC_CF_R2_PUBLIC_URL?.replace(/\/$/, "") ??
       "https://placeholder.r2.dev";
 
-    if (hasR2Credentials()) {
-      await putR2Object({ key, body: buffer, contentType });
-      return NextResponse.json({
-        photoUrl: `${publicBase}/${key}`,
-        key,
-        stub: false,
-      });
+    if (!hasR2Credentials()) {
+      return NextResponse.json(
+        {
+          error:
+            "尚未設定雲端照片儲存（R2），無法上傳。請管理員設定後再試。",
+        },
+        { status: 503 },
+      );
     }
 
-    const dataUrl = `data:${contentType};base64,${buffer.toString("base64")}`;
+    await putR2Object({ key, body: buffer, contentType });
     return NextResponse.json({
-      photoUrl: dataUrl,
+      photoUrl: `${publicBase}/${key}`,
       key,
-      stub: true,
+      stub: false,
     });
   } catch (err) {
     console.error("[fix-report]", err);

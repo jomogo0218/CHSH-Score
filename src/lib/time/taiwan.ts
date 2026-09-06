@@ -11,14 +11,29 @@ export function taiwanDateString(date: Date = new Date()): string {
   }).format(date);
 }
 
+/** 將巡察 date 正規成 YYYY-MM-DD（支援 2026-09-05、2026/09/05） */
+export function toTaiwanIsoDate(raw: string): string | null {
+  const m = raw
+    .trim()
+    .match(/^(\d{4})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})$/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
 /** 該日 12:00 台灣時間對應的 UTC timestamp（台灣無 DST） */
 export function taiwanNoonUtc(dateStr: string): number {
-  const [y, m, day] = dateStr.split("-").map(Number);
+  const iso = toTaiwanIsoDate(dateStr) ?? dateStr;
+  const [y, m, day] = iso.split("-").map(Number);
   return Date.UTC(y, m - 1, day, 4, 0, 0);
 }
 
 export function taiwanAddDays(dateStr: string, days: number): string {
-  return taiwanDateString(new Date(taiwanNoonUtc(dateStr) + days * 86_400_000));
+  const iso = toTaiwanIsoDate(dateStr) ?? dateStr;
+  return taiwanDateString(new Date(taiwanNoonUtc(iso) + days * 86_400_000));
 }
 
 export function taiwanMonthStart(dateStr: string = taiwanDateString()): string {
@@ -47,9 +62,18 @@ export function taiwanSemesterEnd(dateStr: string = taiwanDateString()): string 
   return `${y}-07-31`;
 }
 
-/** 改善期限：巡察日翌日中午（台灣 12:00） */
+/**
+ * 改善期限日（該日台灣 12:00 截止）：
+ * - 週一～四：巡察翌日中午
+ * - 週五／六／日：下週一中午（週末無法到校改善、拍照銷案）
+ */
 export function fixDeadlineDate(inspectionDate: string): string {
-  return taiwanAddDays(inspectionDate, 1);
+  const iso = toTaiwanIsoDate(inspectionDate) ?? inspectionDate;
+  const utc = taiwanNoonUtc(iso);
+  const dow = new Date(utc).getUTCDay(); // 0=日 … 5=五 6=六
+  // 五→週一(+3)、六→週一(+2)、日→週一(+1)；其餘翌日(+1)
+  const days = dow === 5 ? 3 : dow === 6 ? 2 : 1;
+  return taiwanAddDays(iso, days);
 }
 
 export function isFixOverdue(
@@ -58,13 +82,17 @@ export function isFixOverdue(
   now = Date.now(),
 ): boolean {
   if (status !== "pending_fix") return false;
-  return now > taiwanNoonUtc(fixDeadlineDate(inspectionDate));
+  const deadline = fixDeadlineDate(inspectionDate);
+  return now > taiwanNoonUtc(deadline);
 }
 
 export function formatFixDeadlineLabel(inspectionDate: string): string {
   const d = fixDeadlineDate(inspectionDate);
-  const [, m, day] = d.split("-");
-  return `${Number(m)}/${Number(day)} 中午`;
+  const iso = toTaiwanIsoDate(d) ?? d;
+  const [, m, day] = iso.split("-");
+  const utc = taiwanNoonUtc(iso);
+  const wd = ["日", "一", "二", "三", "四", "五", "六"][new Date(utc).getUTCDay()];
+  return `${Number(m)}/${Number(day)}（${wd}）中午`;
 }
 
 /** 台灣週一日期 YYYY-MM-DD */
