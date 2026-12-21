@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 export type NavMoreItem = {
@@ -18,6 +18,7 @@ type Props = {
   showLogin?: boolean;
   /** 導覽列等寬時包一層 flex-1 */
   equalWidth?: boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
 export function NavMoreMenu({
@@ -27,8 +28,11 @@ export function NavMoreMenu({
   onLogout,
   showLogin,
   equalWidth = false,
+  onOpenChange,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState<{ path: string; open: boolean } | null>(null);
+  const open = openState?.path === pathname ? openState.open : false;
+  const setOpen = useCallback((next: boolean) => setOpenState({ path: pathname, open: next }), [pathname]);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -45,7 +49,7 @@ export function NavMoreMenu({
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
   if (items.length === 0 && !showLogout && !showLogin) return null;
 
@@ -58,7 +62,7 @@ export function NavMoreMenu({
         type="button"
         aria-expanded={open}
         aria-haspopup="menu"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { const next = !open; setOpen(next); onOpenChange?.(next); }}
         className={`btn-block btn-nav ${equalWidth ? "w-full px-0.5" : ""} ${open ? "is-active" : ""}`}
       >
         更多

@@ -50,7 +50,7 @@ export function SiteHeader() {
   const { classId: pinnedClassId, pin } = usePinnedClass();
   const [pendingSupply, setPendingSupply] = useState(0);
   const [pendingLunch, setPendingLunch] = useState(0);
-  const [rosterOpen, setRosterOpen] = useState(false);
+  const [rosterState, setRosterState] = useState<{ path: string; open: boolean } | null>(null);
 
   const inspectRoute = inspectRouteFromPath(pathname);
   const rosterClassId =
@@ -59,11 +59,13 @@ export function SiteHeader() {
     classIdFromPath(pathname) ??
     undefined;
 
-  useEffect(() => {
-    if (pathname === "/inspect" && !pinnedClassId && !inspectRoute.classId) {
-      setRosterOpen(true);
-    }
-  }, [pathname, pinnedClassId, inspectRoute.classId]);
+  // 切頁自動收合：開合狀態綁 pathname，換頁即回到預設（巡察未選班時自動展開）
+  const rosterOpen =
+    rosterState?.path === pathname
+      ? rosterState.open
+      : pathname === "/inspect" && !pinnedClassId && !inspectRoute.classId;
+  const setRosterOpen = (open: boolean) =>
+    setRosterState({ path: pathname, open });
 
   useEffect(() => onSupplyPendingCount(setPendingSupply), []);
   useEffect(() => onLunchPendingCount(setPendingLunch), []);
@@ -175,7 +177,7 @@ export function SiteHeader() {
           {showRosterButton ? (
             <button
               type="button"
-              onClick={() => setRosterOpen((v) => !v)}
+              onClick={() => setRosterOpen(!rosterOpen)}
               className={`btn-block btn-nav min-w-0 flex-1 px-0.5 ${
                 rosterOpen ? "is-active" : ""
               }`}
@@ -196,6 +198,7 @@ export function SiteHeader() {
             onLogout={() => void onLogout()}
             showLogin={authReady && !isAdmin}
             equalWidth
+            onOpenChange={(open) => { if (open) setRosterOpen(false); }}
           />
         </nav>
       </div>

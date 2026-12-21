@@ -111,7 +111,7 @@ export function SupplyClient() {
   async function onSubmit() {
     const resolved = pinnedClassId ? resolveClassId(pinnedClassId) ?? pinnedClassId : null;
     if (!resolved || !CLASS_ROSTER.some((c) => c.class_id === resolved)) {
-      setMessage("請先按右上角「選班」記住本班。");
+      setMessage("請先按上方「選班」記住本班。");
       return;
     }
     const selected = SUPPLY_ITEMS.filter((item) => (quantities[item.id] ?? 0) > 0);
@@ -352,10 +352,10 @@ export function SupplyClient() {
                   · 導師 {pinned.homeroom_teacher.trim()}
                 </span>
               ) : null}
-              <span className="ml-1 text-xs text-muted">（右上角可換班）</span>
+              <span className="ml-1 text-xs text-muted">（上方「選班」可換班）</span>
             </p>
           ) : (
-            <p className="text-muted">請先按右上角「選班」記住本班。</p>
+            <p className="text-muted">請先按上方「選班」記住本班。</p>
           )}
         </div>
         <div className="space-y-2">
@@ -425,9 +425,9 @@ export function SupplyClient() {
         </label>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || !pinned}
           onClick={() => void onSubmit()}
-          className="btn-block btn-primary btn-wide"
+          className="btn-block btn-primary btn-wide disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? "請稍候…" : "送出申請"}
         </button>
