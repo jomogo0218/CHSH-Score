@@ -116,9 +116,6 @@ export function HallClient() {
   const [feed, setFeed] = useState<InspectionDoc[]>(() =>
     isFirebaseConfigured() ? [] : getLatestFeed(),
   );
-  const [source, setSource] = useState(
-    isFirebaseConfigured() ? "firestore…" : "demo（預覽）",
-  );
   const [liveHint, setLiveHint] = useState<string | null>(null);
   const { classId: pinnedClassId } = usePinnedClass();
   const semesterStart = taiwanSemesterStart();
@@ -138,7 +135,6 @@ export function HallClient() {
       getDemoClass(payload.class_id)?.class_name ?? payload.class_id;
     const n = payload.deficiency_count ?? deficiencyCountOf(doc);
     setLiveHint(`即時更新：${name} ${n === 0 ? "無提醒" : `提醒 ${n} 次`}`);
-    setSource("mqtt");
   });
 
   useEffect(() => {
@@ -161,7 +157,6 @@ export function HallClient() {
     async function load() {
       const local = getLocalInspections();
       let remote: InspectionDoc[] = [];
-      let fromCache = false;
       const configured = isFirebaseConfigured();
       if (configured) {
         try {
@@ -172,7 +167,6 @@ export function HallClient() {
             FETCH_TTL_MS,
           );
           remote = result.data;
-          fromCache = result.fromCache;
         } catch {
           // keep local only
         }
@@ -184,11 +178,6 @@ export function HallClient() {
           : [];
       const merged = mergeFeed(remote, local, demo);
       setFeed(merged);
-      if (remote.length) {
-        setSource(fromCache ? "firestore(cache)" : "firestore");
-      } else if (local.length) setSource("local");
-      else if (demo.length) setSource("demo（預覽）");
-      else setSource(configured ? "firestore" : "empty");
     }
 
     void load();
@@ -229,7 +218,6 @@ export function HallClient() {
         <p className="mt-0.5 text-xs text-muted">
           {TEACHER_ZONE_TAGLINE}
           {liveHint ? ` · ${liveHint}` : ""}
-          {source ? ` · ${source}` : ""}
         </p>
       </header>
 

@@ -25,9 +25,14 @@ export function PinClassBar({ classId }: { classId: string }) {
   }
 
   if (!mine) {
+    const pinnedName = pinned
+      ? CLASS_ROSTER.find((c) => c.class_id === pinned)?.class_name
+      : null;
     return (
       <p className="px-0.5 text-[11px] leading-snug text-muted">
-        記住的是其他班；換班請按「選班」
+        {pinned
+          ? `記住的是${pinnedName ?? "其他班"}；換班請按上方「選班」`
+          : "尚未記住班級；請按上方「選班」"}
         {roster ? `（此頁 ${roster.class_name}）` : ""}
       </p>
     );
